@@ -503,6 +503,10 @@ func kiroPayloadToOpenAIRequest(payload *KiroPayload, account *config.Account) (
 		"messages": msgs,
 	}
 
+	// Apply Faithful Execution Layer (FEL) contracts
+	msgs = ApplyFELToMessages(msgs, modelID)
+	body["messages"] = msgs
+
 	// When CacheControlPassthrough is enabled, attach Anthropic-style
 	// cache_control breakpoints at stable prefix boundaries so upstream
 	// providers that honour prompt caching (e.g. Anthropic via OpenAI-
@@ -511,6 +515,9 @@ func kiroPayloadToOpenAIRequest(payload *KiroPayload, account *config.Account) (
 	// next request and otherwise creates cache-write churn with little reuse.
 	if cacheControlPassthroughEnabled(account) && len(msgs) > 0 {
 		applyExternalCacheControl(msgs)
+	} else if len(msgs) > 0 {
+		// Smart Prompt Caching auto-injection (Anthropic, GLM, MiniMax, OpenAI, Kimi)
+		ApplySmartPromptCaching(body, modelID, payload.ConversationState.ConversationID)
 	}
 
 	// Tools — restore original (pre-sanitization) names for the external provider.

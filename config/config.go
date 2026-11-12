@@ -593,6 +593,15 @@ type ApiKeyEntry struct {
 	ErrorCount  int64  `json:"errorCount,omitempty"`
 }
 
+// CustomModelEntry defines a custom model injected into the IDE UI model catalog (e.g. Antigravity).
+type CustomModelEntry struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+	Target      string `json:"target,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	Index       int    `json:"index,omitempty"`
+}
+
 // Config represents the global application configuration.
 type Config struct {
 	// Server settings
@@ -606,6 +615,7 @@ type Config struct {
 	SystemVersion string        `json:"systemVersion,omitempty"`
 	NodeVersion   string        `json:"nodeVersion,omitempty"`
 	Accounts      []Account     `json:"accounts"` // Registered Kiro accounts
+	CustomModels  []CustomModelEntry `json:"customModels,omitempty"` // Injected custom models for IDE UI dropdown
 
 	// Thinking mode configuration for extended reasoning output
 	ThinkingSuffix       string `json:"thinkingSuffix,omitempty"`       // Model suffix to trigger thinking mode (default: "-thinking")
@@ -1438,9 +1448,23 @@ func GetHost() string {
 func GetAccounts() []Account {
 	cfgLock.RLock()
 	defer cfgLock.RUnlock()
+	if cfg == nil {
+		return nil
+	}
 	accounts := make([]Account, len(cfg.Accounts))
 	copy(accounts, cfg.Accounts)
 	return accounts
+}
+
+func GetCustomModels() []CustomModelEntry {
+	cfgLock.RLock()
+	defer cfgLock.RUnlock()
+	if cfg == nil {
+		return nil
+	}
+	models := make([]CustomModelEntry, len(cfg.CustomModels))
+	copy(models, cfg.CustomModels)
+	return models
 }
 
 func GetEnabledAccounts() []Account {
