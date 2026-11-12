@@ -52,19 +52,45 @@ def _detect_paths():
 def _atomic_write(path, data):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(prefix=path.name + ".", dir=path.parent)
+    # Attempt 1: atomic mkstemp in same directory
     try:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(name, path)
-    finally:
-        if os.path.exists(name):
-            try:
-                os.unlink(name)
-            except OSError:
-                pass
+        fd, name = tempfile.mkstemp(prefix=path.name + ".", dir=path.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(name, path)
+            return
+        finally:
+            if os.path.exists(name):
+                try:
+                    os.unlink(name)
+                except OSError:
+                    pass
+    except (PermissionError, OSError):
+        pass
+
+    # Attempt 2: direct write if target is writable (bypasses directory creation restrictions)
+    try:
+        with open(path, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        return
+    except (PermissionError, OSError):
+        pass
+
+    # Attempt 3: write to user cache directory and copy
+    tmp_path = Path.home() / ".gemini" / "antigravity" / "scratch" / (path.name + ".tmp")
+    tmp_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path.write_bytes(data)
+    try:
+        shutil.copyfile(tmp_path, path)
+        tmp_path.unlink(missing_ok=True)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 def _jsonc_mask(text):
     return re.sub(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*[\s\S]*?\*/',
@@ -211,6 +237,15 @@ def _patch_ls_js(source, port):
         source, _ = re.subn(pattern, lambda m: m[0] + ", '--inference_api_server_url', (__omniproxyUrl || " + m[2] + ")", source, count=1)
     return source
 
+def _is_asar_patched(data):
+    try:
+        _, files = unpack_asar(data)
+        main_patched = MARKER.encode() in files.get("dist/main.js", b"")
+        ls_patched = MARKER.encode() in files.get("dist/languageServer.js", b"")
+        return bool(main_patched and ls_patched)
+    except Exception:
+        return False
+
 def get_status():
     asar_path, ide_paths = _detect_paths()
     ide_status = []
@@ -224,16 +259,10 @@ def get_status():
 
     asar_status = "missing"
     if asar_path.exists():
-        try:
-            _, files = unpack_asar(asar_path.read_bytes())
-            main_patched = MARKER.encode() in files.get("dist/main.js", b"")
-            ls_patched = MARKER.encode() in files.get("dist/languageServer.js", b"")
-            if main_patched and ls_patched:
-                asar_status = "patched"
-            else:
-                asar_status = "original"
-        except Exception as e:
-            asar_status = f"error: {e}"
+        if _is_asar_patched(asar_path.read_bytes()):
+            asar_status = "patched"
+        else:
+            asar_status = "original"
 
     backup_path = asar_path.with_name("app.asar.original.bak")
     return {
@@ -250,12 +279,23 @@ def apply_patch(port=8080):
         return False
 
     backup_path = asar_path.with_name("app.asar.original.bak")
-    data = asar_path.read_bytes()
+    current_data = asar_path.read_bytes()
+
+    # Check if already patched
+    if _is_asar_patched(current_data):
+        print("Antigravity app.asar is already patched and active!")
+        print("Ensuring IDE settings.json configuration...")
+        for p in ide_paths:
+            status = patch_ide_settings(p, port=port, restore=False)
+            print(f"  {p} -> {status}")
+        print("Patch verified successfully!")
+        return True
 
     # Create backup if not already present
     if not backup_path.exists():
         print(f"Creating original backup -> {backup_path}")
         shutil.copy2(asar_path, backup_path)
+        data = current_data
     else:
         # If backup exists, use clean backup as the source to ensure clean patching
         data = backup_path.read_bytes()
