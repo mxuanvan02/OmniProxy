@@ -302,20 +302,7 @@ func (h *Handler) handleGetAvailableModels(w http.ResponseWriter, r *http.Reques
 	}
 
 	if resp.StatusCode == http.StatusOK {
-		cfg := config.Get()
-		var customModels []config.CustomModelEntry
-		if cfg != nil {
-			customModels = cfg.CustomModels
-		}
-		if len(customModels) == 0 {
-			// Provide default Chinese frontier models if none configured
-			customModels = []config.CustomModelEntry{
-				{ID: "qwen3.8-max", DisplayName: "Qwen 3.8 Max (OmniProxy)", Enabled: true, Index: 606},
-				{ID: "MiniMax-M3", DisplayName: "MiniMax M3 (OmniProxy)", Enabled: true, Index: 407},
-				{ID: "deepseek-v4.1-flash-1017", DisplayName: "DeepSeek V4.1 (OmniProxy)", Enabled: true, Index: 508},
-				{ID: "glm-5.3-flash-max", DisplayName: "GLM 5.3 Flash Max (OmniProxy)", Enabled: true, Index: 309},
-			}
-		}
+		customModels := config.GetCustomModels()
 		respBuf = InjectCustomModelsIntoGRPCWeb(respBuf, customModels)
 	}
 

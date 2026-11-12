@@ -6648,6 +6648,16 @@ func (h *Handler) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
+	case path == "/antigravity/status" && r.Method == "GET":
+		h.apiGetAntigravityStatus(w, r)
+	case path == "/antigravity/patch" && r.Method == "POST":
+		h.apiPatchAntigravity(w, r)
+	case path == "/antigravity/restore" && r.Method == "POST":
+		h.apiRestoreAntigravity(w, r)
+	case path == "/custom-models" && r.Method == "GET":
+		h.apiGetCustomModels(w, r)
+	case path == "/custom-models" && r.Method == "POST":
+		h.apiSaveCustomModels(w, r)
 	case path == "/forensics/probe" && r.Method == "POST":
 		h.handleForensicsProbe(w, r)
 	// Self-update. Status reads only from disk, so the proxy that comes up

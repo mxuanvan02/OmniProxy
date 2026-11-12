@@ -1456,15 +1456,35 @@ func GetAccounts() []Account {
 	return accounts
 }
 
+func DefaultCustomModels() []CustomModelEntry {
+	return []CustomModelEntry{
+		{Target: "qwen3.8-max", DisplayName: "Qwen 3.8 Max (OmniProxy)", Enabled: true, Index: 0},
+		{Target: "qwen3.7-plus", DisplayName: "Qwen 3.7 Plus (OmniProxy)", Enabled: true, Index: 1},
+		{Target: "deepseek-v4.1-flash-1017", DisplayName: "DeepSeek V3 (OmniProxy)", Enabled: true, Index: 2},
+		{Target: "glm-4", DisplayName: "GLM-4 (OmniProxy)", Enabled: true, Index: 3},
+		{Target: "MiniMax-M3", DisplayName: "MiniMax M3 (OmniProxy)", Enabled: true, Index: 4},
+	}
+}
+
 func GetCustomModels() []CustomModelEntry {
 	cfgLock.RLock()
 	defer cfgLock.RUnlock()
-	if cfg == nil {
-		return nil
+	if cfg == nil || len(cfg.CustomModels) == 0 {
+		return DefaultCustomModels()
 	}
 	models := make([]CustomModelEntry, len(cfg.CustomModels))
 	copy(models, cfg.CustomModels)
 	return models
+}
+
+func SetCustomModels(models []CustomModelEntry) error {
+	cfgLock.Lock()
+	defer cfgLock.Unlock()
+	if cfg == nil {
+		return fmt.Errorf("config not loaded")
+	}
+	cfg.CustomModels = models
+	return saveLocked()
 }
 
 func GetEnabledAccounts() []Account {

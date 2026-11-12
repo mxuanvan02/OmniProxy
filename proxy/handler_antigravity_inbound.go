@@ -204,17 +204,21 @@ func defaultCustomModels() []config.CustomModelEntry {
 func resolveAntigravityTargetModel(requested string) (target string, isCustom bool) {
 	clean := strings.TrimPrefix(strings.TrimSpace(requested), "models/")
 	customList := config.GetCustomModels()
-	if len(customList) == 0 {
-		customList = defaultCustomModels()
-	}
 
 	for i, entry := range customList {
 		if !entry.Enabled {
 			continue
 		}
-		phClean := fmt.Sprintf("MODEL_PLACEHOLDER_M%d", i)
-		if clean == phClean || requested == fmt.Sprintf("models/%s", phClean) || clean == entry.Target || clean == entry.DisplayName {
-			return entry.Target, true
+		tgt := entry.Target
+		if tgt == "" {
+			tgt = entry.ID
+		}
+		phIdx := fmt.Sprintf("MODEL_PLACEHOLDER_M%d", entry.Index)
+		phSeq := fmt.Sprintf("MODEL_PLACEHOLDER_M%d", i)
+		if clean == phIdx || clean == phSeq ||
+			requested == fmt.Sprintf("models/%s", phIdx) || requested == fmt.Sprintf("models/%s", phSeq) ||
+			clean == tgt || clean == entry.ID || clean == entry.DisplayName {
+			return tgt, true
 		}
 	}
 
@@ -299,6 +303,8 @@ func translateGeminiToOpenAI(raw []byte) (*OpenAIRequest, string, error) {
 	}
 
 	// 2. Chat history turns
+	toolSeq := 0
+	callIDs := make(map[string]string)
 	for _, turn := range contents {
 		role := "user"
 		if turn.Role == "model" || turn.Role == "assistant" {
@@ -313,9 +319,12 @@ func translateGeminiToOpenAI(raw []byte) (*OpenAIRequest, string, error) {
 				textBuilder.WriteString(p.Text)
 			}
 			if p.FunctionCall != nil {
+				toolSeq++
+				callID := fmt.Sprintf("call_%s_%d", p.FunctionCall.Name, toolSeq)
+				callIDs[p.FunctionCall.Name] = callID
 				argsJSON, _ := json.Marshal(p.FunctionCall.Args)
 				toolCalls = append(toolCalls, ToolCall{
-					ID:   "call_" + p.FunctionCall.Name,
+					ID:   callID,
 					Type: "function",
 					Function: struct {
 						Name      string `json:"name"`
@@ -327,10 +336,14 @@ func translateGeminiToOpenAI(raw []byte) (*OpenAIRequest, string, error) {
 				})
 			}
 			if p.FunctionResponse != nil {
+				callID := callIDs[p.FunctionResponse.Name]
+				if callID == "" {
+					callID = "call_" + p.FunctionResponse.Name
+				}
 				respJSON, _ := json.Marshal(p.FunctionResponse.Response)
 				messages = append(messages, OpenAIMessage{
 					Role:       "tool",
-					ToolCallID: "call_" + p.FunctionResponse.Name,
+					ToolCallID: callID,
 					Content:    string(respJSON),
 				})
 			}
@@ -371,6 +384,8 @@ func translateGeminiToOpenAI(raw []byte) (*OpenAIRequest, string, error) {
 
 // agiStreamChat handles :streamGenerateContent?alt=sse — the main chat path.
 func (h *Handler) agiStreamChat(w http.ResponseWriter, r *http.Request, body []byte) {
+	isStream := strings.Contains(r.URL.Path, ":streamGenerateContent") || r.URL.Query().Get("alt") == "sse"
+
 	openAIReq, targetModel, err := translateGeminiToOpenAI(body)
 	if err != nil {
 		logger.Warnf("[AGI-Inbound] translate error: %v", err)
@@ -385,9 +400,120 @@ func (h *Handler) agiStreamChat(w http.ResponseWriter, r *http.Request, body []b
 		return
 	}
 
-	// Custom model -> stream from OmniProxy pool
-	logger.Infof("[AGI-Inbound] streaming custom model %q via OmniProxy pool", targetModel)
-	h.streamAntigravityFromPool(r.Context(), w, openAIReq, targetModel)
+	openAIReq.Stream = isStream
+	logger.Infof("[AGI-Inbound] custom model %q (stream=%v) via OmniProxy pool", targetModel, isStream)
+	if isStream {
+		h.streamAntigravityFromPool(r.Context(), w, openAIReq, targetModel)
+	} else {
+		h.nonStreamAntigravityFromPool(r.Context(), w, openAIReq, targetModel)
+	}
+}
+
+// nonStreamAntigravityFromPool runs non-streaming inference against the pool and writes single JSON.
+func (h *Handler) nonStreamAntigravityFromPool(ctx context.Context, w http.ResponseWriter, openAIReq *OpenAIRequest, targetModel string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+
+	thinkingCfg := config.GetThinkingConfig()
+	originalModel := stripThinkingSuffix(openAIReq.Model, thinkingCfg.Suffix)
+	actualModel, thinking := ParseModelAndThinking(openAIReq.Model, thinkingCfg.Suffix)
+	openAIReq.Model = actualModel
+	if resolved := h.resolveModelAlias(openAIReq.Model); resolved != openAIReq.Model {
+		openAIReq.Model = resolved
+		originalModel = resolved
+	}
+
+	kiroPayload := OpenAIToKiro(openAIReq, thinking)
+	kiroPayload.OriginalModel = originalModel
+
+	excluded := make(map[string]bool)
+	cacheKey := payloadCacheKey(kiroPayload)
+	var lastErr error
+
+	for attempt := 0; attempt < 5; attempt++ {
+		account := h.pool.GetNextForModelWithCacheKey(openAIReq.Model, excluded, cacheKey)
+		if account == nil {
+			break
+		}
+		if err := h.ensureValidToken(account); err != nil {
+			excluded[account.ID] = true
+			continue
+		}
+
+		var fullText strings.Builder
+		var parts []map[string]interface{}
+		var inTokens, outTokens int
+
+		callback := &KiroStreamCallback{
+			OnText: func(text string, isThinking bool) {
+				fullText.WriteString(text)
+			},
+			OnToolUse: func(tu KiroToolUse) {
+				parts = append(parts, map[string]interface{}{
+					"functionCall": map[string]interface{}{
+						"name": tu.Name,
+						"args": tu.Input,
+					},
+				})
+			},
+			OnComplete: func(inputTokens, outputTokens int) {
+				inTokens = inputTokens
+				outTokens = outputTokens
+			},
+		}
+
+		h.usageTracker.TrackActive(account.ID, "antigravity-inbound", openAIReq.Model)
+		effectiveCallback := callback
+		if isCodexAccount(account) {
+			effectiveCallback = newCodexCoalescer(callback)
+		}
+
+		err := dispatchChat(ctx, account, kiroPayload, effectiveCallback)
+		h.usageTracker.RemoveActive(account.ID)
+		if err == nil {
+			h.pool.RecordSuccess(account.ID, openAIReq.Model)
+			if cacheKey != "" {
+				h.pool.RecordCacheStickiness(openAIReq.Model, cacheKey, account.ID)
+			}
+			if fullText.Len() > 0 {
+				parts = append([]map[string]interface{}{{"text": fullText.String()}}, parts...)
+			}
+			resp := map[string]interface{}{
+				"response": map[string]interface{}{
+					"candidates": []map[string]interface{}{
+						{
+							"content": map[string]interface{}{
+								"role":  "model",
+								"parts": parts,
+							},
+							"finishReason": "STOP",
+						},
+					},
+					"usageMetadata": map[string]interface{}{
+						"promptTokenCount":     inTokens,
+						"candidatesTokenCount": outTokens,
+						"totalTokenCount":      inTokens + outTokens,
+					},
+				},
+			}
+			writeJSON(w, http.StatusOK, resp)
+			return
+		}
+
+		lastErr = err
+		excluded[account.ID] = true
+		h.handleAccountFailure(account, err, openAIReq.Model)
+	}
+
+	errMsg := "All OmniProxy pool accounts failed for model: " + openAIReq.Model
+	if lastErr != nil {
+		errMsg += fmt.Sprintf(" (%v)", lastErr)
+	}
+	writeJSON(w, http.StatusBadGateway, map[string]interface{}{
+		"error": map[string]interface{}{
+			"code":    502,
+			"message": errMsg,
+		},
+	})
 }
 
 // streamAntigravityFromPool runs inference against the pool and streams in Gemini SSE format.

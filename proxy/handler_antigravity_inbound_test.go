@@ -143,7 +143,7 @@ func TestTranslateGeminiToOpenAI(t *testing.T) {
 	}
 
 	// 4. Tool response
-	if req.Messages[3].Role != "tool" || req.Messages[3].ToolCallID != "call_view_file" {
+	if req.Messages[3].Role != "tool" || req.Messages[3].ToolCallID != "call_view_file_1" {
 		t.Errorf("message[3] = %+v", req.Messages[3])
 	}
 

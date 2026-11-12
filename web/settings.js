@@ -9,7 +9,7 @@ let promptRules = [];
     const d = await res.json();
     $('requireApiKey').checked = d.requireApiKey;
     $('allowOverUsage').checked = d.allowOverUsage || false;
-    await Promise.all([loadThinkingConfig(), loadEndpointConfig(), loadProxyConfig(), loadPromptFilter(), loadApiKeys()]);
+    await Promise.all([loadThinkingConfig(), loadEndpointConfig(), loadProxyConfig(), loadPromptFilter(), loadApiKeys(), loadAntigravityIntegration()]);
     refreshCustomSelects();
   }
   async function loadThinkingConfig() {
@@ -498,4 +498,105 @@ let promptRules = [];
   function addPromptRule(type) {
     promptRules.push({ id: 'rule-' + Date.now(), name: '', type, match: '', replace: '', enabled: true });
     renderPromptRules();
+  }
+
+  // State - Antigravity Integration
+  let agCustomModels = [];
+
+  async function loadAntigravityIntegration() {
+    try {
+      const res = await api('/antigravity/status');
+      const d = await res.json();
+      const badge = $('agStatusBadge');
+      const statusText = $('agStatusText');
+      if (badge && statusText) {
+        if (d.asarStatus === 'patched') {
+          badge.textContent = 'CONNECTED (PATCHED)';
+          badge.className = 'badge badge-success';
+          statusText.innerHTML = '<strong>Antigravity is connected to OmniProxy!</strong><br><small class="muted-text">ASAR: ' + escapeHtml(d.asarPath) + ' · Backup: ' + (d.backupExists ? 'Available' : 'None') + '</small>';
+        } else {
+          badge.textContent = 'ORIGINAL (UNPATCHED)';
+          badge.className = 'badge badge-secondary';
+          statusText.innerHTML = '<strong>Antigravity is in original state.</strong> Click "Connect Antigravity (Patch)" to enable custom models.<br><small class="muted-text">ASAR: ' + escapeHtml(d.asarPath) + '</small>';
+        }
+      }
+      agCustomModels = d.customModels || [];
+      renderAgCustomModels();
+    } catch (e) {
+      console.error('loadAntigravityIntegration error:', e);
+    }
+  }
+
+  function renderAgCustomModels() {
+    const container = $('agCustomModelsList');
+    if (!container) return;
+    if (!agCustomModels.length) {
+      container.innerHTML = '<small class="muted-text">No custom models configured. Using default lineup.</small>';
+      return;
+    }
+    container.innerHTML = agCustomModels.map((m, i) => `
+      <div class="rule-card" style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 8px; border: 1px solid var(--border-color, #e2e8f0); border-radius: 6px;">
+        <label class="switch"><input type="checkbox" ${m.enabled ? 'checked' : ''} data-ag-toggle="${i}" /><span class="slider"></span></label>
+        <div style="flex: 1; display: flex; gap: 8px;">
+          <input type="text" class="input" style="flex: 1; padding: 4px 8px;" value="${escapeAttr(m.target || m.id || '')}" data-ag-field="target" data-ag-idx="${i}" placeholder="Target (e.g. qwen3.8-max)" />
+          <input type="text" class="input" style="flex: 1; padding: 4px 8px;" value="${escapeAttr(m.displayName || '')}" data-ag-field="displayName" data-ag-idx="${i}" placeholder="Display Name (e.g. Qwen 3.8 Max)" />
+        </div>
+        <button type="button" class="btn btn-outline" data-ag-remove="${i}" style="padding: 4px 8px; color: var(--danger, #ef4444);">&times;</button>
+      </div>
+    `).join('');
+  }
+
+  function addAgModel() {
+    agCustomModels.push({ target: 'qwen3.8-max', displayName: 'Qwen 3.8 Max (OmniProxy)', enabled: true, index: agCustomModels.length });
+    renderAgCustomModels();
+  }
+
+  async function saveAgCustomModels() {
+    try {
+      const res = await api('/custom-models', {
+        method: 'POST',
+        body: JSON.stringify({ models: agCustomModels })
+      });
+      const d = await res.json();
+      if (d.success) {
+        toast('Custom models saved successfully! Restart Antigravity to reflect changes.', 'success');
+        loadAntigravityIntegration();
+      } else {
+        toast('Failed to save custom models: ' + (d.error || ''), 'error');
+      }
+    } catch (e) {
+      toast('Error saving custom models: ' + e.message, 'error');
+    }
+  }
+
+  async function patchAntigravity() {
+    if (!confirm('This will patch Antigravity app.asar to connect with OmniProxy. Original file will be backed up. Proceed?')) return;
+    try {
+      const res = await api('/antigravity/patch', { method: 'POST' });
+      const d = await res.json();
+      if (d.success) {
+        toast('Antigravity patched successfully! Please restart Antigravity IDE.', 'success');
+        loadAntigravityIntegration();
+      } else {
+        toast('Patch failed: ' + (d.error || d.output || ''), 'error');
+      }
+    } catch (e) {
+      toast('Error patching Antigravity: ' + e.message, 'error');
+    }
+  }
+
+  async function restoreAntigravity() {
+    if (!confirm('This will restore original app.asar from backup and revert settings.json. Proceed?')) return;
+    try {
+      const res = await api('/antigravity/restore', { method: 'POST' });
+      const d = await res.json();
+      if (d.success) {
+        toast('Antigravity restored to original! Please restart Antigravity IDE.', 'success');
+        loadAntigravityIntegration();
+      } else {
+        toast('Restore failed: ' + (d.error || d.output || ''), 'error');
+      }
+    } catch (e) {
+      toast('Error restoring Antigravity: ' + e.message, 'error');
+    }
   }
