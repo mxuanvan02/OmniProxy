@@ -586,11 +586,13 @@ let promptRules = [];
     const allOptions = Array.from(poolSet);
 
     const header = `
-      <div style="display: flex; gap: 10px; margin-bottom: 6px; padding: 0 8px; font-size: 11px; font-weight: 600; color: var(--text-muted, #64748b); text-transform: uppercase;">
-        <span style="width: 44px;">Active</span>
-        <span style="flex: 1;">Model in OmniProxy Pool</span>
-        <span style="flex: 1;">Display Name in Antigravity (Auto-Formatted)</span>
-        <span style="width: 28px;"></span>
+      <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 6px; padding: 0 8px; font-size: 11px; font-weight: 600; color: var(--text-muted, #64748b); text-transform: uppercase;">
+        <span style="width: 44px; flex-shrink: 0; text-align: center;">Active</span>
+        <div style="flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; min-width: 0;">
+          <span>Model in OmniProxy Pool</span>
+          <span>Display Name in Antigravity (Auto-Formatted)</span>
+        </div>
+        <span style="width: 32px; flex-shrink: 0;"></span>
       </div>
     `;
 
@@ -601,14 +603,14 @@ let promptRules = [];
 
       return `
       <div class="rule-card" style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 8px; border: 1px solid var(--border-color, #e2e8f0); border-radius: 6px; background: var(--card-bg, #ffffff);">
-        <label class="switch" title="Toggle model visibility in Antigravity dropdown"><input type="checkbox" ${m.enabled ? 'checked' : ''} data-ag-toggle="${i}" /><span class="slider"></span></label>
-        <div style="flex: 1; display: flex; gap: 8px;">
-          <select class="input" style="flex: 1; padding: 6px 8px; font-family: monospace; font-size: 13px;" data-ag-field="target" data-ag-idx="${i}">
+        <label class="switch" style="flex-shrink: 0; width: 44px; margin: 0;" title="Toggle model visibility in Antigravity dropdown"><input type="checkbox" ${m.enabled ? 'checked' : ''} data-ag-toggle="${i}" /><span class="slider"></span></label>
+        <div style="flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; min-width: 0;">
+          <select data-native-select="true" class="input" style="width: 100%; min-width: 0; padding: 6px 10px; font-family: monospace; font-size: 13px;" data-ag-field="target" data-ag-idx="${i}">
             ${optionsHtml}
           </select>
-          <input type="text" class="input" style="flex: 1; padding: 6px 8px; font-size: 13px;" value="${escapeAttr(dispName)}" data-ag-field="displayName" data-ag-idx="${i}" placeholder="Display Name in Antigravity" />
+          <input type="text" class="input" style="width: 100%; min-width: 0; padding: 6px 10px; font-size: 13px;" value="${escapeAttr(dispName)}" data-ag-field="displayName" data-ag-idx="${i}" placeholder="Display Name in Antigravity" />
         </div>
-        <button type="button" class="btn btn-outline" data-ag-remove="${i}" title="Remove model" style="padding: 4px 8px; color: var(--danger, #ef4444); border-color: rgba(239, 68, 68, 0.2);">&times;</button>
+        <button type="button" class="btn btn-outline" data-ag-remove="${i}" title="Remove model" style="flex-shrink: 0; width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--danger, #ef4444); border-color: rgba(239, 68, 68, 0.2); font-size: 18px; line-height: 1;">&times;</button>
       </div>
     `;
     }).join('');
