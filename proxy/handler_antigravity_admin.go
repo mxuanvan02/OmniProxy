@@ -18,11 +18,49 @@ type antigravityStatusResponse struct {
 	BackupExists bool                      `json:"backupExists"`
 	IDESettings  []ideSettingStatus        `json:"ideSettings"`
 	CustomModels []config.CustomModelEntry `json:"customModels"`
+	PoolModels   []string                  `json:"poolModels"`
 }
 
 type ideSettingStatus struct {
 	Path   string `json:"path"`
 	Status string `json:"status"`
+}
+
+func (h *Handler) getAvailablePoolModelIDs() []string {
+	h.modelsCacheMu.RLock()
+	cached := h.cachedModels
+	h.modelsCacheMu.RUnlock()
+
+	seen := make(map[string]bool)
+	var list []string
+
+	add := func(m string) {
+		m = strings.TrimSpace(m)
+		if m != "" && m != "auto" && !seen[m] {
+			seen[m] = true
+			list = append(list, m)
+		}
+	}
+
+	// Priority Chinese / Flagship models
+	defaults := []string{
+		"qwen3.8-max", "qwen3.7-plus", "qwen4-max", "deepseek-v4.1-flash-1017",
+		"deepseek-chat", "deepseek-reasoner", "glm-4", "glm-5.3-flash-max",
+		"MiniMax-M3", "claude-3-5-sonnet-20241022", "gpt-4o",
+	}
+	for _, m := range defaults {
+		add(m)
+	}
+
+	for _, m := range cached {
+		add(m.ModelId)
+	}
+	for _, m := range h.codexModelsList() {
+		if id, ok := m["id"].(string); ok {
+			add(id)
+		}
+	}
+	return list
 }
 
 func (h *Handler) apiGetAntigravityStatus(w http.ResponseWriter, r *http.Request) {
@@ -67,6 +105,7 @@ func (h *Handler) apiGetAntigravityStatus(w http.ResponseWriter, r *http.Request
 		BackupExists: backupExists,
 		IDESettings:  ideSettings,
 		CustomModels: config.GetCustomModels(),
+		PoolModels:   h.getAvailablePoolModelIDs(),
 	}
 
 	writeJSON(w, http.StatusOK, resp)

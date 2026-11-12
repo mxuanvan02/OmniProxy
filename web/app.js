@@ -1183,6 +1183,21 @@ let customSelectRefreshQueued = false;
           const idx = parseInt(e.target.dataset.agToggle, 10);
           if (agCustomModels[idx]) agCustomModels[idx].enabled = e.target.checked;
         }
+        if (e.target.dataset.agField === 'target') {
+          const idx = parseInt(e.target.dataset.agIdx, 10);
+          if (agCustomModels[idx]) {
+            const val = e.target.value;
+            agCustomModels[idx].target = val;
+            const stdFn = window.standardizeDisplayName || (typeof standardizeDisplayName === 'function' ? standardizeDisplayName : null);
+            const newDisp = stdFn ? stdFn(val) : val;
+            agCustomModels[idx].displayName = newDisp;
+            const row = e.target.closest('.rule-card');
+            if (row) {
+              const nameInput = row.querySelector('[data-ag-field="displayName"]');
+              if (nameInput) nameInput.value = newDisp;
+            }
+          }
+        }
       });
       $('agCustomModelsList').addEventListener('click', e => {
         const rm = e.target.closest('[data-ag-remove]');

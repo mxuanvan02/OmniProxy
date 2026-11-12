@@ -502,6 +502,47 @@ let promptRules = [];
 
   // State - Antigravity Integration
   let agCustomModels = [];
+  let agPoolModels = [];
+
+  function standardizeDisplayName(target) {
+    if (!target) return '';
+    target = target.trim();
+    const map = {
+      'qwen3.8-max': 'Qwen 3.8 Max (OmniProxy)',
+      'qwen3.7-plus': 'Qwen 3.7 Plus (OmniProxy)',
+      'qwen4-max': 'Qwen 4 Max (OmniProxy)',
+      'qwen-max': 'Qwen Max (OmniProxy)',
+      'qwen-plus': 'Qwen Plus (OmniProxy)',
+      'qwen-turbo': 'Qwen Turbo (OmniProxy)',
+      'deepseek-v4.1-flash-1017': 'DeepSeek V4.1 Flash (OmniProxy)',
+      'deepseek-chat': 'DeepSeek Chat (OmniProxy)',
+      'deepseek-reasoner': 'DeepSeek R1 (OmniProxy)',
+      'glm-4': 'GLM-4 (OmniProxy)',
+      'glm-4-plus': 'GLM-4 Plus (OmniProxy)',
+      'glm-5.3-flash-max': 'GLM 5.3 Flash Max (OmniProxy)',
+      'MiniMax-M3': 'MiniMax M3 (OmniProxy)',
+      'minimax-m3': 'MiniMax M3 (OmniProxy)',
+      'claude-3-5-sonnet-20241022': 'Claude 3.5 Sonnet (OmniProxy)',
+      'claude-3-5-haiku-20241022': 'Claude 3.5 Haiku (OmniProxy)',
+      'claude-3-opus-20240229': 'Claude 3 Opus (OmniProxy)',
+      'gpt-4o': 'GPT-4o (OmniProxy)',
+      'gpt-4o-mini': 'GPT-4o Mini (OmniProxy)',
+    };
+    if (map[target]) return map[target];
+
+    let clean = target
+      .replace(/^models\//i, '')
+      .replace(/[-_]/g, ' ')
+      .replace(/\b([a-z])/g, m => m.toUpperCase())
+      .replace(/\bQwen\b/gi, 'Qwen')
+      .replace(/\bDeepseek\b/gi, 'DeepSeek')
+      .replace(/\bGlm\b/gi, 'GLM')
+      .replace(/\bMinimax\b/gi, 'MiniMax')
+      .replace(/\bGpt\b/gi, 'GPT')
+      .replace(/\bClaude\b/gi, 'Claude');
+    return clean + ' (OmniProxy)';
+  }
+  window.standardizeDisplayName = standardizeDisplayName;
 
   async function loadAntigravityIntegration() {
     try {
@@ -520,6 +561,7 @@ let promptRules = [];
           statusText.innerHTML = '<strong>Antigravity is in original state.</strong> Click "Connect Antigravity (Patch)" to enable custom models.<br><small class="muted-text">ASAR: ' + escapeHtml(d.asarPath) + '</small>';
         }
       }
+      agPoolModels = d.poolModels || window.__availableModels || [];
       agCustomModels = d.customModels || [];
       renderAgCustomModels();
     } catch (e) {
@@ -534,20 +576,52 @@ let promptRules = [];
       container.innerHTML = '<small class="muted-text">No custom models configured. Using default lineup.</small>';
       return;
     }
-    container.innerHTML = agCustomModels.map((m, i) => `
-      <div class="rule-card" style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 8px; border: 1px solid var(--border-color, #e2e8f0); border-radius: 6px;">
-        <label class="switch"><input type="checkbox" ${m.enabled ? 'checked' : ''} data-ag-toggle="${i}" /><span class="slider"></span></label>
-        <div style="flex: 1; display: flex; gap: 8px;">
-          <input type="text" class="input" style="flex: 1; padding: 4px 8px;" value="${escapeAttr(m.target || m.id || '')}" data-ag-field="target" data-ag-idx="${i}" placeholder="Target (e.g. qwen3.8-max)" />
-          <input type="text" class="input" style="flex: 1; padding: 4px 8px;" value="${escapeAttr(m.displayName || '')}" data-ag-field="displayName" data-ag-idx="${i}" placeholder="Display Name (e.g. Qwen 3.8 Max)" />
-        </div>
-        <button type="button" class="btn btn-outline" data-ag-remove="${i}" style="padding: 4px 8px; color: var(--danger, #ef4444);">&times;</button>
+
+    // Build unified model list for select
+    const poolSet = new Set(agPoolModels);
+    agCustomModels.forEach(m => {
+      const t = m.target || m.id;
+      if (t) poolSet.add(t);
+    });
+    const allOptions = Array.from(poolSet);
+
+    const header = `
+      <div style="display: flex; gap: 10px; margin-bottom: 6px; padding: 0 8px; font-size: 11px; font-weight: 600; color: var(--text-muted, #64748b); text-transform: uppercase;">
+        <span style="width: 44px;">Active</span>
+        <span style="flex: 1;">Model in OmniProxy Pool</span>
+        <span style="flex: 1;">Display Name in Antigravity (Auto-Formatted)</span>
+        <span style="width: 28px;"></span>
       </div>
-    `).join('');
+    `;
+
+    const rows = agCustomModels.map((m, i) => {
+      const curTarget = m.target || m.id || '';
+      const optionsHtml = allOptions.map(opt => `<option value="${escapeAttr(opt)}" ${opt === curTarget ? 'selected' : ''}>${escapeHtml(opt)}</option>`).join('');
+      const dispName = m.displayName || standardizeDisplayName(curTarget);
+
+      return `
+      <div class="rule-card" style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 8px; border: 1px solid var(--border-color, #e2e8f0); border-radius: 6px; background: var(--card-bg, #ffffff);">
+        <label class="switch" title="Toggle model visibility in Antigravity dropdown"><input type="checkbox" ${m.enabled ? 'checked' : ''} data-ag-toggle="${i}" /><span class="slider"></span></label>
+        <div style="flex: 1; display: flex; gap: 8px;">
+          <select class="input" style="flex: 1; padding: 6px 8px; font-family: monospace; font-size: 13px;" data-ag-field="target" data-ag-idx="${i}">
+            ${optionsHtml}
+          </select>
+          <input type="text" class="input" style="flex: 1; padding: 6px 8px; font-size: 13px;" value="${escapeAttr(dispName)}" data-ag-field="displayName" data-ag-idx="${i}" placeholder="Display Name in Antigravity" />
+        </div>
+        <button type="button" class="btn btn-outline" data-ag-remove="${i}" title="Remove model" style="padding: 4px 8px; color: var(--danger, #ef4444); border-color: rgba(239, 68, 68, 0.2);">&times;</button>
+      </div>
+    `;
+    }).join('');
+
+    container.innerHTML = header + rows;
   }
 
   function addAgModel() {
-    agCustomModels.push({ target: 'qwen3.8-max', displayName: 'Qwen 3.8 Max (OmniProxy)', enabled: true, index: agCustomModels.length });
+    // Pick first pool model not already in list
+    const existing = new Set(agCustomModels.map(m => m.target || m.id));
+    let nextTarget = agPoolModels.find(m => !existing.has(m)) || 'qwen3.8-max';
+    const nextDisp = standardizeDisplayName(nextTarget);
+    agCustomModels.push({ target: nextTarget, displayName: nextDisp, enabled: true, index: agCustomModels.length });
     renderAgCustomModels();
   }
 
@@ -559,7 +633,7 @@ let promptRules = [];
       });
       const d = await res.json();
       if (d.success) {
-        toast('Custom models saved successfully! Restart Antigravity to reflect changes.', 'success');
+        toast('Custom models saved! Reload Antigravity Window to see changes.', 'success');
         loadAntigravityIntegration();
       } else {
         toast('Failed to save custom models: ' + (d.error || ''), 'error');
