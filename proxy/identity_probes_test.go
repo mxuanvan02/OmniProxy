@@ -115,6 +115,21 @@ func TestIdentityProbesAreDeterministic(t *testing.T) {
 	}
 }
 
+// A probe budget must cover hidden reasoning, not just the visible answer. A
+// reasoning model bills its thinking against max_tokens, so a budget sized to
+// the answer alone returns empty content with completion_tokens == max_tokens —
+// the scorer then reports a healthy model as wrong. This is the regression that
+// made four models score 0/100 on state_trace at a 32-token cap.
+func TestIdentityProbeBudgetsCoverReasoning(t *testing.T) {
+	const minReasoningBudget = 256
+	for _, p := range identityProbes() {
+		if p.MaxTokens < minReasoningBudget {
+			t.Errorf("probe %q maxTokens %d is below %d; a reasoning model would spend the whole budget on hidden thinking and return empty content",
+				p.ID, p.MaxTokens, minReasoningBudget)
+		}
+	}
+}
+
 func TestIdentityProbeByID(t *testing.T) {
 	if _, ok := identityProbeByID("state_trace"); !ok {
 		t.Error("state_trace probe not found")

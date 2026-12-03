@@ -61,7 +61,12 @@ Constraints: items has exactly 3 objects; ids are exactly 1, 2, 3; values are in
 			ID: "state_trace",
 			Prompt: `Return only the final integer, with no explanation.
 Start with x=3. Apply these operations in order: multiply by 4, subtract 5, multiply by 2, add 7. What is x?`,
-			MaxTokens:   32,
+			// The answer is two characters, but a reasoning model bills its hidden
+			// thinking against max_tokens. At 32 the whole budget went to thinking
+			// and the reply came back empty, which the scorer read as "wrong
+			// answer" — four healthy models scored 0/100 this way. The budget must
+			// cover thinking, not the answer.
+			MaxTokens:   512,
 			Temperature: 0,
 			Score:       scoreIdentityStateTrace,
 		},
