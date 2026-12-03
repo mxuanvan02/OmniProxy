@@ -6957,6 +6957,14 @@ func (h *Handler) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		h.apiDeleteSVGTestResult(w, r, strings.TrimSuffix(strings.TrimPrefix(path, "/test-model-svg/groups/"), "/entries"))
 	case strings.HasPrefix(path, "/test-model-svg/groups/") && r.Method == "GET":
 		h.apiGetSVGTestGroup(w, r, strings.TrimPrefix(path, "/test-model-svg/groups/"))
+	// Model identity forensics. Operator-initiated only: each call spends real
+	// tokens (one request per probe per model), so there is no scheduler.
+	case path == "/identity/capture" && r.Method == "POST":
+		h.apiIdentityCapture(w, r)
+	case path == "/identity/audit" && r.Method == "POST":
+		h.apiIdentityAudit(w, r)
+	case path == "/identity/baselines" && r.Method == "GET":
+		h.apiListIdentityBaselines(w, r)
 	default:
 		w.WriteHeader(404)
 		json.NewEncoder(w).Encode(map[string]string{"error": "Not Found"})
