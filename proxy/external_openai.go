@@ -518,7 +518,7 @@ func kiroPayloadToOpenAIRequest(payload *KiroPayload, account *config.Account) (
 		msgs,
 		modelID,
 		cacheControlPassthroughEnabled(account),
-		config.GetBoolSetting("promptCacheFamilyAware", false),
+		config.GetPromptCacheFamilyAware(),
 	); cacheKey != "" {
 		body["prompt_cache_key"] = cacheKey
 	}

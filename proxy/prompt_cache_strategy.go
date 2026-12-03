@@ -6,10 +6,10 @@ package proxy
 // injector cannot drift into sending a field the upstream silently drops —
 // a silent drop looks identical to a cache miss and hides the bug.
 const (
-	cacheModeNone           = "none"              // unknown family: touch nothing
-	cacheModeBreakpoints    = "breakpoints"       // Anthropic cache_control blocks
-	cacheModePromptCacheKey = "prompt_cache_key"  // OpenAI prompt_cache_key string
-	cacheModePrefixAnchor   = "prefix_anchor"     // stable system prefix, no extra field
+	cacheModeNone           = "none"             // unknown family: touch nothing
+	cacheModeBreakpoints    = "breakpoints"      // Anthropic cache_control blocks
+	cacheModePromptCacheKey = "prompt_cache_key" // OpenAI prompt_cache_key string
+	cacheModePrefixAnchor   = "prefix_anchor"    // stable system prefix, no extra field
 )
 
 // cacheStrategy is the per-family plan the injector executes. It carries the

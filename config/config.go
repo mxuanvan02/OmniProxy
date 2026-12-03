@@ -649,6 +649,19 @@ type Config struct {
 	// counters are logged, never prompt content.
 	CacheDiagnostics bool `json:"cacheDiagnostics,omitempty"`
 
+	// PromptCacheFamilyAware switches prompt caching from the historical
+	// family-blind behaviour to one that picks the protocol from the model's
+	// family: cache_control blocks for Anthropic, a prompt_cache_key on the
+	// body for OpenAI, nothing at all for the families that anchor their own
+	// static prefix.
+	//
+	// Default false on purpose. The old behaviour is not wrong — it just sends
+	// an Anthropic-only field to every family, which every non-Anthropic
+	// upstream silently ignores. Turning this on changes what goes on the wire
+	// for every external account at once, so it stays opt-in until an operator
+	// has confirmed the change on one account.
+	PromptCacheFamilyAware bool `json:"promptCacheFamilyAware,omitempty"`
+
 	// Proxy configuration: optional outbound proxy for Kiro API requests
 	// Format: "socks5://host:port", "socks5://user:pass@host:port",
 	//         "http://host:port",  "http://user:pass@host:port"
@@ -2519,6 +2532,35 @@ func UpdateCacheDiagnostics(enabled bool) error {
 		return fmt.Errorf("config not loaded")
 	}
 	cfg.CacheDiagnostics = enabled
+	return saveLocked()
+}
+
+// GetPromptCacheFamilyAware returns whether prompt caching picks its protocol
+// from the model's family instead of sending Anthropic-style breakpoints to
+// every upstream. Off by default; see the field comment for why.
+func GetPromptCacheFamilyAware() bool {
+	cfgLock.RLock()
+	defer cfgLock.RUnlock()
+	if cfg == nil {
+		return false
+	}
+	return cfg.PromptCacheFamilyAware
+}
+
+// UpdatePromptCacheFamilyAware switches prompt caching between the historical
+// family-blind behaviour and the family-aware one, and persists the change.
+//
+// Runtime-togglable because the switch is meant to be canaried: an operator
+// turns it on, watches the cached-token counters for one account, and turns it
+// back off if that upstream rejects the new field. A restart between those two
+// steps would defeat the point of a canary.
+func UpdatePromptCacheFamilyAware(enabled bool) error {
+	cfgLock.Lock()
+	defer cfgLock.Unlock()
+	if cfg == nil {
+		return fmt.Errorf("config not loaded")
+	}
+	cfg.PromptCacheFamilyAware = enabled
 	return saveLocked()
 }
 
