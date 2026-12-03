@@ -122,6 +122,8 @@
                 data-i18n="tabs.logs"></span></button>
             <button type="button" class="tab" data-tab="svgtest"><i class="fa-solid fa-palette tab-icon"></i><span
                 data-i18n="tabs.svgtest"></span></button>
+            <button type="button" class="tab" data-tab="identity"><i class="fa-solid fa-fingerprint tab-icon"></i><span
+                data-i18n="tabs.identity"></span></button>
           </div>
         </nav>
         <div class="topbar-actions flex-wrap justify-end">
@@ -416,6 +418,50 @@
             </div>
           </div>
           <div id="svgtestResults" class="svgtest-results-wrap"></div>
+        </div>
+      </div>
+
+      <!-- Model identity forensics tab -->
+      <div id="tabIdentity" class="tab-content hidden">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title" data-i18n="identity.title"></span>
+            <div class="card-actions">
+              <button class="btn btn-outline btn-sm" id="identityRefreshBtn" type="button">
+                <i class="fa-solid fa-rotate" aria-hidden="true"></i><span data-i18n="identity.refresh"></span></button>
+            </div>
+          </div>
+          <p class="svgtest-hint" data-i18n="identity.hint"></p>
+          <div class="message message-warning"><p data-i18n="identity.costWarning"></p></div>
+
+          <div class="svgtest-pickers">
+            <div class="svgtest-field">
+              <label for="identityModel" data-i18n="identity.model"></label>
+              <input type="text" id="identityModel" placeholder="claude-sonnet-5" autocomplete="off" />
+            </div>
+            <div class="svgtest-field">
+              <label for="identityAccount" data-i18n="identity.account"></label>
+              <select id="identityAccount"></select>
+            </div>
+            <div class="svgtest-field">
+              <label for="identityNote" data-i18n="identity.note"></label>
+              <input type="text" id="identityNote" data-i18n-placeholder="identity.notePlaceholder" autocomplete="off" />
+            </div>
+          </div>
+
+          <div class="card-actions mt-3">
+            <button class="btn btn-primary" id="identityCaptureBtn" type="button">
+              <i class="fa-solid fa-camera" aria-hidden="true"></i><span data-i18n="identity.capture"></span></button>
+            <button class="btn btn-outline" id="identityAuditBtn" type="button">
+              <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span data-i18n="identity.audit"></span></button>
+          </div>
+
+          <div id="identityVerdict" class="mt-3"></div>
+        </div>
+
+        <div class="card mt-4">
+          <div class="card-header"><span class="card-title" data-i18n="identity.baselines"></span></div>
+          <div id="identityBaselines" class="svgtest-results-wrap"></div>
         </div>
       </div>
 
@@ -1016,7 +1062,7 @@
   <script>
     (function () {
       var v = window.__v || Date.now();
-      var scripts = ['/admin/toast.js', '/admin/app.js', '/admin/settings.js', '/admin/accounts.js', '/admin/combos.js', '/admin/apiCli.js', '/admin/capabilities.js', '/admin/usage.js', '/admin/quota.js', '/admin/logs.js', '/admin/svgtest.js', '/admin/svgtest-runs.js', '/admin/svgtest-results.js', '/admin/svgtest-scatter.js'];
+      var scripts = ['/admin/toast.js', '/admin/app.js', '/admin/settings.js', '/admin/accounts.js', '/admin/combos.js', '/admin/apiCli.js', '/admin/capabilities.js', '/admin/usage.js', '/admin/quota.js', '/admin/logs.js', '/admin/svgtest.js', '/admin/svgtest-runs.js', '/admin/svgtest-results.js', '/admin/svgtest-scatter.js', '/admin/identity.js'];
       scripts.forEach(function (src) {
         var el = document.createElement('script');
         el.src = src + '?v=' + v;

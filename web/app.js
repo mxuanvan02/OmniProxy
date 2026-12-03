@@ -988,6 +988,7 @@ let customSelectRefreshQueued = false;
     if (tab === 'logs') { if (typeof initLogsPage === 'function') initLogsPage(); }
     else { if (typeof destroyLogsPage === 'function') destroyLogsPage(); }
     if (tab === 'svgtest') { if (typeof initSvgTestPage === 'function') initSvgTestPage(); }
+    if (tab === 'identity') { if (typeof initIdentityPage === 'function') initIdentityPage(); }
     if (tab === 'accounts') { if (typeof loadCombos === 'function') loadCombos(); }
     if (tab === 'capabilities') { if (typeof initCapabilitiesPage === 'function') initCapabilitiesPage(); }
     if (tab === 'api') { renderCliTools(); if (apiKeysCache.length === 0) loadApiKeys(); loadCliToolStatus(); }
