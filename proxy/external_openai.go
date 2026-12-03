@@ -503,14 +503,24 @@ func kiroPayloadToOpenAIRequest(payload *KiroPayload, account *config.Account) (
 		"messages": msgs,
 	}
 
-	// When CacheControlPassthrough is enabled, attach Anthropic-style
-	// cache_control breakpoints at stable prefix boundaries so upstream
-	// providers that honour prompt caching (e.g. Anthropic via OpenAI-
-	// compatible gateways) can cache the durable system prompt and conversation
-	// history. The current user turn is deliberately excluded: it changes on the
-	// next request and otherwise creates cache-write churn with little reuse.
-	if cacheControlPassthroughEnabled(account) && len(msgs) > 0 {
-		applyExternalCacheControl(msgs)
+	// Prompt caching. Two behaviours share this spot:
+	//
+	//   - promptCacheFamilyAware OFF (default): the historical fixed
+	//     Anthropic-style cache_control breakpoints on every family, so an
+	//     upgrade changes nothing for an install that already relies on it.
+	//   - ON: the model's family decides the protocol — cache_control for
+	//     Anthropic, a prompt_cache_key on the body for OpenAI, nothing for the
+	//     families that anchor their own prefix.
+	//
+	// The key has to land on the body before it is marshalled below, which is
+	// why the call sits here rather than next to the other body edits.
+	if cacheKey := applyExternalCacheForCallSite(
+		msgs,
+		modelID,
+		cacheControlPassthroughEnabled(account),
+		config.GetBoolSetting("promptCacheFamilyAware", false),
+	); cacheKey != "" {
+		body["prompt_cache_key"] = cacheKey
 	}
 
 	// Tools — restore original (pre-sanitization) names for the external provider.

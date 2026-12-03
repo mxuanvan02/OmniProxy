@@ -1,5 +1,36 @@
 package proxy
 
+// applyExternalCacheForCallSite is what the external OpenAI call site actually
+// calls. It owns the legacy/family-aware branch so the decision lives in one
+// place instead of being duplicated at each call site.
+//
+// Two paths exist because the family-aware behaviour is a behaviour change, not
+// a bug fix. Installs that already enable cacheControlPassthrough get the old
+// fixed Anthropic-style breakpoints on every family until an operator turns
+// promptCacheFamilyAware on; only then does the model's family decide the
+// protocol. Keeping the old path byte-identical means an upgrade cannot alter
+// traffic to an upstream nobody re-tested.
+//
+// Both switches arrive as parameters rather than being read from config here.
+// That keeps the function pure: a test can exercise every branch without
+// initialising the global config, which config.SetBoolSetting silently ignores
+// when cfg is nil.
+//
+// enabled is the resolved per-account/global passthrough switch. Returns the
+// prompt_cache_key to place on the request body, or "" when the family takes
+// none or caching is off.
+func applyExternalCacheForCallSite(msgs []map[string]interface{}, model string, enabled, familyAware bool) string {
+	if !enabled || len(msgs) == 0 {
+		return ""
+	}
+	if !familyAware {
+		// Legacy: family-blind Anthropic-style breakpoints, as before.
+		applyExternalCacheControl(msgs)
+		return ""
+	}
+	return applyExternalCacheForMessages(msgs, model, true, estimateMessagesTokens(msgs))
+}
+
 // applyExternalCacheForMessages is the entry point for callers that already
 // hold a []map[string]interface{} — which is every internal call site
 // (external_openai.go:407 builds msgs as exactly that type).
