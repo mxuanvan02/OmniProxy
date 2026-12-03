@@ -9,6 +9,7 @@ let promptRules = [];
     const d = await res.json();
     $('requireApiKey').checked = d.requireApiKey;
     $('allowOverUsage').checked = d.allowOverUsage || false;
+    $('promptCacheFamilyAware').checked = d.promptCacheFamilyAware || false;
     await Promise.all([loadThinkingConfig(), loadEndpointConfig(), loadProxyConfig(), loadPromptFilter(), loadApiKeys()]);
     refreshCustomSelects();
   }
@@ -116,6 +117,16 @@ let promptRules = [];
     const allowOverUsage = $('allowOverUsage').checked;
     await api('/settings', { method: 'POST', body: JSON.stringify({ allowOverUsage }) });
     toast(t('settings.overUsageSaved'), 'success');
+  }
+  async function savePromptCacheConfig() {
+    const promptCacheFamilyAware = $('promptCacheFamilyAware').checked;
+    const res = await api('/settings', { method: 'POST', body: JSON.stringify({ promptCacheFamilyAware }) });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok || d.success === false) {
+      toast(t('common.saveFailed') + ': ' + (d.error || ''), 'error');
+      return;
+    }
+    toast(t('settings.promptCacheSaved'), 'success');
   }
   async function changePassword() {
     const np = $('newPassword').value;
