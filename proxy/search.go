@@ -283,7 +283,7 @@ func doServiceRequest(parent *http.Request, account *config.Account, method, end
 	} else {
 		request.Header.Set("Authorization", "Bearer "+credential)
 	}
-	response, err := GetRestClientForProxy(ResolveAccountProxyURL(account)).Do(request)
+	response, err := restClientForAccount(account).Do(request)
 	if err != nil {
 		_ = config.UpdateAccountServiceStats(account.ID, 0, true, false, nil)
 		return nil, err

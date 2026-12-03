@@ -348,7 +348,7 @@ func CallExternalOpenAI(ctx context.Context, account *config.Account, payload *K
 	}
 	setExternalOpenAIHeaders(req, account, apiKey, externalAcceptForStreaming(streaming))
 
-	client := GetClientForProxy(ResolveAccountProxyURL(account))
+	client := clientForAccount(account)
 	resp, err := doExternalOpenAIRequest(client, req, account)
 	if err != nil {
 		return fmt.Errorf("external call %s: %w", account.Email, err)
@@ -1620,7 +1620,7 @@ func fetchExternalProviderModels(account *config.Account) ([]ModelInfo, error) {
 	}
 	setExternalOpenAIHeaders(req, account, apiKey, "application/json")
 
-	client := GetRestClientForProxy(ResolveAccountProxyURL(account))
+	client := restClientForAccount(account)
 	resp, err := doExternalOpenAIRequest(client, req, account)
 	if err != nil {
 		return nil, err
@@ -2112,7 +2112,7 @@ func getProviderJSON(account *config.Account, url string, out interface{}) error
 	}
 	setExternalOpenAIHeaders(req, account, strings.TrimSpace(account.AccessToken), "application/json")
 
-	resp, err := doExternalOpenAIRequest(GetRestClientForProxy(ResolveAccountProxyURL(account)), req, account)
+	resp, err := doExternalOpenAIRequest(restClientForAccount(account), req, account)
 	if err != nil {
 		return err
 	}

@@ -219,7 +219,7 @@ func callOpenRouterImage(parent *http.Request, account *config.Account, in image
 		return imageGenerationResponse{}, fmt.Errorf("provider %s has no credential", account.Provider)
 	}
 	req.Header.Set("Authorization", "Bearer "+credential)
-	resp, err := GetImageClientForProxy(ResolveAccountProxyURL(account)).Do(req)
+	resp, err := imageClientForAccount(account).Do(req)
 	if err != nil {
 		return imageGenerationResponse{}, err
 	}
@@ -372,7 +372,7 @@ func callCodexImage(parent *http.Request, account *config.Account, in imageGener
 	req.Header.Set("chatgpt-account-id", accountID)
 	req.Header.Set("OpenAI-Beta", "responses=experimental")
 	req.Header.Set("User-Agent", "codex_cli_rs/0.0.0 omniproxy/1.0")
-	resp, err := GetImageClientForProxy(ResolveAccountProxyURL(account)).Do(req)
+	resp, err := imageClientForAccount(account).Do(req)
 	if err != nil {
 		return imageGenerationResponse{}, err
 	}
@@ -522,7 +522,7 @@ func callOpenAIImages(parent *http.Request, account *config.Account, in imageGen
 	} else {
 		return imageGenerationResponse{}, fmt.Errorf("external image: account %s has no api key", account.Email)
 	}
-	resp, err := GetImageClientForProxy(ResolveAccountProxyURL(account)).Do(req)
+	resp, err := imageClientForAccount(account).Do(req)
 	if err != nil {
 		return imageGenerationResponse{}, err
 	}

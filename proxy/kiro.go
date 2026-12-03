@@ -70,6 +70,11 @@ func init() {
 
 // GetClientForProxy returns an http.Client configured for the given proxy URL.
 // If proxyURL is empty, returns the global kiro HTTP client.
+//
+// The client is keyed by proxy URL alone, so every account configured with the
+// same proxy shares one Transport and therefore one keep-alive connection pool.
+// Use GetClientForProxyForAccount on the request path so each account egresses
+// over its own connections.
 func GetClientForProxy(proxyURL string) *http.Client {
 	if proxyURL == "" {
 		return kiroHttpStore.Load()
@@ -84,6 +89,69 @@ func GetClientForProxy(proxyURL string) *http.Client {
 	}
 	proxyClientCache.Store(proxyURL, client)
 	return client
+}
+
+// GetClientForProxyForAccount returns an http.Client whose connection pool
+// belongs to one account.
+//
+// Why this exists: keying the cache by proxy URL alone means two accounts
+// configured with the same proxy share a single Transport, hence a single
+// keep-alive connection pool. Upstream then observes one TCP connection serving
+// several distinct identities — the signature that gets a multi-account pool
+// locked out, and one that no amount of request pacing hides.
+//
+// An empty proxyURL keeps the shared default client on purpose: with no proxy
+// every account egresses from the same machine address anyway, so isolating
+// would only multiply sockets without changing what upstream sees. An empty
+// accountID likewise falls back to the shared per-proxy client, so callers
+// without an account in hand behave exactly as before this change.
+func GetClientForProxyForAccount(proxyURL, accountID string) *http.Client {
+	if proxyURL == "" || accountID == "" {
+		return GetClientForProxy(proxyURL)
+	}
+	key := accountClientKey("client", proxyURL, accountID)
+	if cached, ok := proxyClientCache.Load(key); ok {
+		return cached.(*http.Client)
+	}
+	timeout := config.GetKiroApiTimeout()
+	client := &http.Client{
+		Timeout:   timeout,
+		Transport: buildKiroTransport(proxyURL),
+	}
+	actual, _ := proxyClientCache.LoadOrStore(key, client)
+	return actual.(*http.Client)
+}
+
+// accountClientKey namespaces an account-scoped client entry. The "acct:" prefix
+// guarantees no collision with the legacy keys, which are the bare proxy URL,
+// "rest:"+proxyURL and "image:"+proxyURL.
+func accountClientKey(kind, proxyURL, accountID string) string {
+	return "acct:" + kind + ":" + accountID + "|" + proxyURL
+}
+
+// accountIDOf is nil-safe because several request paths reach a client without
+// guaranteeing an account (a probe that has not selected one yet, a health
+// check). Returning "" routes those to the shared client instead of panicking.
+func accountIDOf(account *config.Account) string {
+	if account == nil {
+		return ""
+	}
+	return account.ID
+}
+
+// clientForAccount, restClientForAccount and imageClientForAccount are the
+// call-site forms: they resolve the account's effective proxy and its identity
+// in one step, so no caller has to remember to pass both.
+func clientForAccount(account *config.Account) *http.Client {
+	return GetClientForProxyForAccount(ResolveAccountProxyURL(account), accountIDOf(account))
+}
+
+func restClientForAccount(account *config.Account) *http.Client {
+	return GetRestClientForProxyForAccount(ResolveAccountProxyURL(account), accountIDOf(account))
+}
+
+func imageClientForAccount(account *config.Account) *http.Client {
+	return GetImageClientForProxyForAccount(ResolveAccountProxyURL(account), accountIDOf(account))
 }
 
 // GetRestClientForProxy returns a rest http.Client (30s timeout) for the given proxy URL.
@@ -104,6 +172,24 @@ func GetRestClientForProxy(proxyURL string) *http.Client {
 	return client
 }
 
+// GetRestClientForProxyForAccount is GetRestClientForProxy with the connection
+// pool scoped to one account. See GetClientForProxyForAccount for why.
+func GetRestClientForProxyForAccount(proxyURL, accountID string) *http.Client {
+	if proxyURL == "" || accountID == "" {
+		return GetRestClientForProxy(proxyURL)
+	}
+	key := accountClientKey("rest", proxyURL, accountID)
+	if cached, ok := proxyClientCache.Load(key); ok {
+		return cached.(*http.Client)
+	}
+	client := &http.Client{
+		Timeout:   30 * time.Second,
+		Transport: buildKiroTransport(proxyURL),
+	}
+	actual, _ := proxyClientCache.LoadOrStore(key, client)
+	return actual.(*http.Client)
+}
+
 // GetImageClientForProxy returns a long-lived REST client for image generation.
 // Image generation can spend several minutes before returning its artifact;
 // the normal REST client is intentionally short-lived for metadata APIs.
@@ -120,6 +206,26 @@ func GetImageClientForProxy(proxyURL string) *http.Client {
 		Transport: transport,
 	}
 	actual, _ := proxyClientCache.LoadOrStore(cacheKey, client)
+	return actual.(*http.Client)
+}
+
+// GetImageClientForProxyForAccount is GetImageClientForProxy with the connection
+// pool scoped to one account. See GetClientForProxyForAccount for why.
+func GetImageClientForProxyForAccount(proxyURL, accountID string) *http.Client {
+	if proxyURL == "" || accountID == "" {
+		return GetImageClientForProxy(proxyURL)
+	}
+	key := accountClientKey("image", proxyURL, accountID)
+	if cached, ok := proxyClientCache.Load(key); ok {
+		return cached.(*http.Client)
+	}
+	transport := buildKiroTransport(proxyURL)
+	transport.ResponseHeaderTimeout = imageHTTPTimeout
+	client := &http.Client{
+		Timeout:   imageHTTPTimeout,
+		Transport: transport,
+	}
+	actual, _ := proxyClientCache.LoadOrStore(key, client)
 	return actual.(*http.Client)
 }
 

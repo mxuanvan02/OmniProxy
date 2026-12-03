@@ -372,7 +372,7 @@ func CallExternalCodex(ctx context.Context, account *config.Account, payload *Ki
 		}
 	}
 
-	client := GetClientForProxy(ResolveAccountProxyURL(account))
+	client := clientForAccount(account)
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("codex call %s: %w", account.Email, err)
@@ -845,7 +845,7 @@ func fetchCodexUsageAttempt(account *config.Account) error {
 	req.Header.Set("OpenAI-Beta", "responses=experimental")
 	req.Header.Set("User-Agent", "codex_cli_rs/0.0.0 omniproxy/1.0")
 
-	client := GetClientForProxy(ResolveAccountProxyURL(account))
+	client := clientForAccount(account)
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("do: %w", err)
@@ -1024,7 +1024,7 @@ func codexResetCreditsAvailable(account *config.Account) (int, error) {
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "codex_cli_rs/0.0.0 omniproxy/1.0")
 
-	client := GetClientForProxy(ResolveAccountProxyURL(account))
+	client := clientForAccount(account)
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, fmt.Errorf("do: %w", err)
@@ -1105,7 +1105,7 @@ func codexConsumeResetCredit(account *config.Account) (int, error) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "codex_cli_rs/0.0.0 omniproxy/1.0")
 
-	client := GetClientForProxy(ResolveAccountProxyURL(account))
+	client := clientForAccount(account)
 	resp, err := client.Do(req)
 	if err != nil {
 		// INCONCLUSIVE: the POST may or may not have reached the upstream.
