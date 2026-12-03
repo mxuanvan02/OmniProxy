@@ -2322,6 +2322,17 @@ func GetThinkingConfig() ThinkingConfig {
 	cfgLock.RLock()
 	defer cfgLock.RUnlock()
 
+	// Guarded like every other getter in this file. Without it a caller that
+	// runs before Init (a unit test, a probe fired from a fresh process) panics
+	// instead of getting the documented defaults.
+	if cfg == nil {
+		return ThinkingConfig{
+			Suffix:       "-thinking",
+			OpenAIFormat: "reasoning_content",
+			ClaudeFormat: "thinking",
+		}
+	}
+
 	suffix := cfg.ThinkingSuffix
 	if suffix == "" {
 		suffix = "-thinking"
