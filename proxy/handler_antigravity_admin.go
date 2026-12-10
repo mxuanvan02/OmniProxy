@@ -111,46 +111,104 @@ func (h *Handler) apiGetAntigravityStatus(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (h *Handler) apiPatchAntigravity(w http.ResponseWriter, r *http.Request) {
-	scriptPath := "/Users/van/Tools/OmniProxy/scripts/antigravity_bridge.py"
+// antigravityBridgeScript resolves the bridge script next to the running binary.
+//
+// The previous hardcoded /Users/van/... path only worked on one machine; a
+// relative lookup keeps the admin action working from any checkout.
+func antigravityBridgeScript() string {
+	if exe, err := os.Executable(); err == nil {
+		candidate := filepath.Join(filepath.Dir(exe), "scripts", "antigravity_bridge.py")
+		if _, statErr := os.Stat(candidate); statErr == nil {
+			return candidate
+		}
+	}
+	if wd, err := os.Getwd(); err == nil {
+		candidate := filepath.Join(wd, "scripts", "antigravity_bridge.py")
+		if _, statErr := os.Stat(candidate); statErr == nil {
+			return candidate
+		}
+	}
+	return filepath.Join("scripts", "antigravity_bridge.py")
+}
 
-	cmd := exec.Command("python3", scriptPath, "patch")
-	output, err := cmd.CombinedOutput()
+// runAntigravityBridge executes one bridge command and decodes its JSON result.
+//
+// The bridge is invoked with --json: progress goes to stderr and exactly one JSON
+// document lands on stdout. A non-zero exit with a parsable payload (exit 3 =
+// needs privilege) is still a valid answer, not an infrastructure failure, so
+// the payload is returned alongside the exit error.
+func runAntigravityBridge(command string) (map[string]interface{}, int, string) {
+	scriptPath := antigravityBridgeScript()
+	cmd := exec.Command("python3", scriptPath, "--json", command)
+
+	var stdout, stderr strings.Builder
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+
+	raw := strings.TrimSpace(stdout.String())
+	code := 0
 	if err != nil {
-		logger.Warnf("[Antigravity] patch failed: %v, output: %s", err, string(output))
-		writeJSON(w, http.StatusInternalServerError, map[string]interface{}{
-			"success": false,
-			"error":   err.Error(),
-			"output":  string(output),
-		})
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			code = exitErr.ExitCode()
+		} else {
+			code = -1
+		}
+	}
+
+	payload := map[string]interface{}{}
+	if raw != "" {
+		if jsonErr := json.Unmarshal([]byte(raw), &payload); jsonErr != nil {
+			// Not JSON: surface the raw text instead of pretending it parsed.
+			payload["success"] = false
+			payload["error"] = "bridge returned non-JSON output"
+			payload["raw"] = raw
+		}
+	} else {
+		payload["success"] = false
+		payload["error"] = "bridge produced no output"
+	}
+
+	// Attach the stderr tail: it holds the human-readable progress trail and is
+	// where a Python traceback would appear if the script itself broke.
+	if s := strings.TrimSpace(stderr.String()); s != "" {
+		payload["log"] = s
+	}
+	return payload, code, strings.TrimSpace(stderr.String())
+}
+
+// writeAntigravityBridgeResult maps a bridge payload onto an HTTP response.
+//
+// exit 3 means the OS refused the write and the bridge could not elevate; that
+// is actionable by the operator (grant App Management, accept the prompt), so it
+// is reported as 409 with a dedicated field rather than a generic 500.
+func writeAntigravityBridgeResult(w http.ResponseWriter, label string, payload map[string]interface{}, code int) {
+	success, _ := payload["success"].(bool)
+	if success {
+		writeJSON(w, http.StatusOK, payload)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"success": true,
-		"output":  string(output),
-	})
+	needsPriv, _ := payload["needs_privilege"].(bool)
+	if needsPriv || code == 3 {
+		logger.Warnf("[Antigravity] %s needs privilege: %v", label, payload["error"])
+		payload["needsPrivilege"] = true
+		writeJSON(w, http.StatusConflict, payload)
+		return
+	}
+
+	logger.Warnf("[Antigravity] %s failed (exit %d): %v", label, code, payload["error"])
+	writeJSON(w, http.StatusInternalServerError, payload)
+}
+
+func (h *Handler) apiPatchAntigravity(w http.ResponseWriter, r *http.Request) {
+	payload, code, _ := runAntigravityBridge("patch")
+	writeAntigravityBridgeResult(w, "patch", payload, code)
 }
 
 func (h *Handler) apiRestoreAntigravity(w http.ResponseWriter, r *http.Request) {
-	scriptPath := "/Users/van/Tools/OmniProxy/scripts/antigravity_bridge.py"
-
-	cmd := exec.Command("python3", scriptPath, "restore")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		logger.Warnf("[Antigravity] restore failed: %v, output: %s", err, string(output))
-		writeJSON(w, http.StatusInternalServerError, map[string]interface{}{
-			"success": false,
-			"error":   err.Error(),
-			"output":  string(output),
-		})
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"success": true,
-		"output":  string(output),
-	})
+	payload, code, _ := runAntigravityBridge("restore")
+	writeAntigravityBridgeResult(w, "restore", payload, code)
 }
 
 func (h *Handler) apiGetCustomModels(w http.ResponseWriter, r *http.Request) {

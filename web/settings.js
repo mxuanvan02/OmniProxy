@@ -653,12 +653,26 @@ let promptRules = [];
       if (d.success) {
         toast('Antigravity patched successfully! Please restart Antigravity IDE.', 'success');
         loadAntigravityIntegration();
-      } else {
-        toast('Patch failed: ' + (d.error || d.output || ''), 'error');
+        return;
       }
+      showAgError('Patch failed', d);
     } catch (e) {
       toast('Error patching Antigravity: ' + e.message, 'error');
     }
+  }
+
+  // showAgError renders a bridge failure with the real cause. A refused write is
+  // not a code bug: macOS App Management blocks every write inside an .app
+  // bundle, so the operator needs the remedy, not a generic "failed" line.
+  function showAgError(prefix, d) {
+    const detail = d.error || d.output || '';
+    if (d.needsPrivilege) {
+      toast(prefix + ': macOS refused the write to the Antigravity bundle.\n' +
+        'Grant "App Management" to the process running OmniProxy in\n' +
+        'System Settings > Privacy & Security, then retry.', 'error', { duration: 12000 });
+      return;
+    }
+    toast(prefix + ': ' + detail, 'error', { duration: 8000 });
   }
 
   async function restoreAntigravity() {
@@ -669,9 +683,15 @@ let promptRules = [];
       if (d.success) {
         toast('Antigravity restored to original! Please restart Antigravity IDE.', 'success');
         loadAntigravityIntegration();
-      } else {
-        toast('Restore failed: ' + (d.error || d.output || ''), 'error');
+        return;
       }
+      // settings.json is reverted before the bundle write, so a failed restore
+      // still leaves the IDE disconnected from the proxy. Say so explicitly.
+      const prefix = d.settings_restored
+        ? 'Restore incomplete (settings.json reverted, app.asar unchanged)'
+        : 'Restore failed';
+      showAgError(prefix, d);
+      loadAntigravityIntegration();
     } catch (e) {
       toast('Error restoring Antigravity: ' + e.message, 'error');
     }

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -129,12 +130,80 @@ func encodeProtoString(fieldNumber int, val string) []byte {
 	return res
 }
 
-// InjectCustomModelsIntoGRPCWeb parses a gRPC-web binary frame and injects custom models into the protobuf stream.
-func InjectCustomModelsIntoGRPCWeb(responseBuf []byte, customModels []config.CustomModelEntry) []byte {
-	if len(responseBuf) < 5 || len(customModels) == 0 {
-		return responseBuf
-	}
+// encodeProtoMessage wraps pre-encoded fields as a length-delimited submessage.
+func encodeProtoMessage(fieldNumber int, body []byte) []byte {
+	tag := encodeVarint(uint64((fieldNumber << 3) | wireLengthDelimited))
+	lenBytes := encodeVarint(uint64(len(body)))
+	res := make([]byte, 0, len(tag)+len(lenBytes)+len(body))
+	res = append(res, tag...)
+	res = append(res, lenBytes...)
+	res = append(res, body...)
+	return res
+}
 
+// grpcWebFrame wraps a protobuf body in a gRPC-web data frame (flags 0).
+func grpcWebFrame(body []byte) []byte {
+	header := make([]byte, 5)
+	header[0] = 0
+	binary.BigEndian.PutUint32(header[1:5], uint32(len(body)))
+	return append(header, body...)
+}
+
+// grpcWebTrailerFrame builds the trailer frame that carries grpc-status.
+//
+// A gRPC-web response is only complete once the client sees a trailer with
+// grpc-status. When we synthesise a body from scratch there is no upstream
+// trailer to copy, so one has to be produced explicitly or the client waits.
+func grpcWebTrailerFrame() []byte {
+	body := encodeProtoString(1, "0") // 1 = grpc-status
+	body = append(body, encodeProtoString(11, "grpc-status: 0\r\n")...)
+	header := make([]byte, 5)
+	header[0] = 0x80 // trailer flag
+	binary.BigEndian.PutUint32(header[1:5], uint32(len(body)))
+	return append(header, body...)
+}
+
+// buildAvailableModelsResponse synthesises a FetchAvailableModelsResponse body.
+//
+// Shape, read out of the language_server binary's descriptor:
+//
+//	message FetchAvailableModelsResponse {
+//	  map<string, ModelDetails> models = 1;   // entry {1: key, 2: value}
+//	}
+//	message ModelDetails { string display_name = 1; ... }
+//
+// This exists because the language server answers GetAvailableModels with an
+// EMPTY list whenever it has no Google entitlement — there is then no model
+// entry to clone as a template, which is why the previous injector left the
+// dropdown showing "No Models Available".
+func buildAvailableModelsResponse(models []config.CustomModelEntry) []byte {
+	var body []byte
+	for i, m := range models {
+		if !m.Enabled {
+			continue
+		}
+		// The id must match the one the JSON catalog advertises, otherwise the
+		// IDE registers one placeholder and the chat request comes back with a
+		// different one that no resolver recognises.
+		idx := agiPlaceholderIndex(m, i)
+		name := agiVisibleModelLabel(m.DisplayName, m.Target)
+		// ModelsEntry { 1: key (resource name), 2: ModelDetails{1: displayName} }
+		details := encodeProtoString(1, name)
+		entry := encodeProtoString(1, agiPlaceholderResourceName(idx))
+		entry = append(entry, encodeProtoMessage(2, details)...)
+		body = append(body, encodeProtoMessage(1, entry)...)
+	}
+	return body
+}
+
+// InjectCustomModelsIntoGRPCWeb parses a gRPC-web binary frame and injects custom models into the protobuf stream.
+//
+// Two paths:
+//   - The upstream frame carries at least one model: clone its shape so the
+//     injected entries keep every attribute the client expects.
+//   - The upstream frame is empty or model-less (no Google entitlement): build a
+//     complete response from scratch plus a trailer, because there is no template.
+func InjectCustomModelsIntoGRPCWeb(responseBuf []byte, customModels []config.CustomModelEntry) []byte {
 	var enabledModels []config.CustomModelEntry
 	for _, m := range customModels {
 		if m.Enabled {
@@ -143,6 +212,16 @@ func InjectCustomModelsIntoGRPCWeb(responseBuf []byte, customModels []config.Cus
 	}
 	if len(enabledModels) == 0 {
 		return responseBuf
+	}
+
+	// Case 1: no usable upstream body -> synthesise the whole response.
+	if len(responseBuf) < 5 {
+		body := buildAvailableModelsResponse(enabledModels)
+		if len(body) == 0 {
+			return responseBuf
+		}
+		out := grpcWebFrame(body)
+		return append(out, grpcWebTrailerFrame()...)
 	}
 
 	offset := 0
@@ -197,25 +276,43 @@ func InjectCustomModelsIntoGRPCWeb(responseBuf []byte, customModels []config.Cus
 					}
 				}
 
+				newBody := append([]byte(nil), body...)
+				if !found {
+					// No template: the upstream list is empty, so append complete
+					// entries built from the descriptor instead of nothing.
+					synth := buildAvailableModelsResponse(enabledModels)
+					if len(synth) > 0 {
+						newBody = append(newBody, synth...)
+						frameHeader := make([]byte, 5)
+						frameHeader[0] = flags
+						binary.BigEndian.PutUint32(frameHeader[1:5], uint32(len(newBody)))
+						output = append(output, frameHeader...)
+						output = append(output, newBody...)
+						injected = true
+						offset = end
+						continue
+					}
+				}
+
 				if found && len(sample) > 0 {
-					newBody := append([]byte(nil), body...)
-					for _, model := range enabledModels {
-						idx := model.Index
-						if idx <= 0 {
-							idx = 400 + (len(model.DisplayName) % 200)
-						}
-						modelName := fmt.Sprintf("models/MODEL_PLACEHOLDER_M%d", idx)
+					for i, model := range enabledModels {
+						// Same id the JSON catalog advertises: the IDE registers
+						// the placeholder from this gRPC list but sends chat
+						// requests using the catalog's id, so the two must agree.
+						idx := agiPlaceholderIndex(model, i)
+						modelName := agiPlaceholderResourceName(idx)
 						if bytes.Contains(newBody, []byte(modelName)) {
 							continue
 						}
 
-						displayName := model.DisplayName
-						if displayName == "" {
-							displayName = model.ID
-						}
+						displayName := agiVisibleModelLabel(model.DisplayName, model.Target)
 
 						entry := encodeProtoString(1, modelName)
-						entry = append(entry, encodeProtoString(2, displayName)...)
+						// Field 2 is a ModelDetails message whose field 1 is the
+						// display name. Writing a bare string here produced a
+						// malformed entry (the name arrived prefixed with a
+						// stray length byte) and the IDE dropped it.
+						entry = append(entry, encodeProtoMessage(2, encodeProtoString(1, displayName))...)
 
 						// Copy attributes other than tag 1 (ID) and tag 2 (DisplayName) from sample
 						for _, sf := range sample {
@@ -254,12 +351,13 @@ func InjectCustomModelsIntoGRPCWeb(responseBuf []byte, customModels []config.Cus
 
 // handleGetAvailableModels handles LanguageServerService/GetAvailableModels gRPC-web interception.
 func (h *Handler) handleGetAvailableModels(w http.ResponseWriter, r *http.Request) {
-	if r.Method != "POST" {
+	if r.Method != http.MethodPost {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
 	lsURL := r.URL.Query().Get("ls")
+	logger.Infof("[gRPC-Web] GetAvailableModels intercepted: ls=%q", lsURL)
 	if lsURL == "" {
 		http.Error(w, "Missing 'ls' query parameter", http.StatusBadRequest)
 		return
@@ -277,7 +375,18 @@ func (h *Handler) handleGetAvailableModels(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{
+		Timeout: 30 * time.Second,
+		Transport: &http.Transport{
+			// The language server serves HTTPS with a self-signed certificate.
+			// Verifying it fails with CERTIFICATE_VERIFY_FAILED, which turned
+			// every GetAvailableModels call into "502 Local language server
+			// unavailable" and left the IDE dropdown empty ("No Models
+			// Available"). InsecureSkipVerify is safe here because the target is
+			// restricted to loopback: the request never leaves this machine.
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+		},
+	}
 	req, err := http.NewRequestWithContext(r.Context(), "POST", lsURL, bytes.NewReader(body))
 	if err != nil {
 		http.Error(w, "Failed to create upstream request", http.StatusInternalServerError)
