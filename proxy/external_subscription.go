@@ -74,7 +74,7 @@ func fetchExternalSubscriptions(account *config.Account) ([]config.ExternalSubsc
 		return nil, err
 	}
 
-	resp, err := doExternalOpenAIRequest(GetRestClientForProxy(ResolveAccountProxyURL(account)), req, account)
+	resp, err := doExternalOpenAIRequest(restClientForAccount(account), req, account)
 	if err != nil {
 		return nil, err
 	}

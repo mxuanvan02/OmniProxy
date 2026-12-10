@@ -348,7 +348,7 @@ func CallExternalOpenAI(ctx context.Context, account *config.Account, payload *K
 	}
 	setExternalOpenAIHeaders(req, account, apiKey, externalAcceptForStreaming(streaming))
 
-	client := GetClientForProxy(ResolveAccountProxyURL(account))
+	client := clientForAccount(account)
 	resp, err := doExternalOpenAIRequest(client, req, account)
 	if err != nil {
 		return fmt.Errorf("external call %s: %w", account.Email, err)
@@ -507,15 +507,33 @@ func kiroPayloadToOpenAIRequest(payload *KiroPayload, account *config.Account) (
 	msgs = ApplyFELToMessages(msgs, modelID)
 	body["messages"] = msgs
 
-	// When CacheControlPassthrough is enabled, attach Anthropic-style
-	// cache_control breakpoints at stable prefix boundaries so upstream
-	// providers that honour prompt caching (e.g. Anthropic via OpenAI-
-	// compatible gateways) can cache the durable system prompt and conversation
-	// history. The current user turn is deliberately excluded: it changes on the
-	// next request and otherwise creates cache-write churn with little reuse.
-	if cacheControlPassthroughEnabled(account) && len(msgs) > 0 {
-		applyExternalCacheControl(msgs)
-	} else if len(msgs) > 0 {
+	// Prompt caching. applyExternalCacheForCallSite owns the split when
+	// cacheControlPassthrough is on:
+	//
+	//   - promptCacheFamilyAware OFF (default): the historical fixed
+	//     Anthropic-style cache_control breakpoints on every family, so an
+	//     upgrade changes nothing for an install that already relies on it.
+	//   - ON: the model's family decides the protocol — cache_control for
+	//     Anthropic, a prompt_cache_key on the body for OpenAI, nothing for
+	//     the families that anchor their own prefix.
+	//
+	// The key has to land on the body before it is marshalled below, which is
+	// why the call sits here rather than next to the other body edits.
+	//
+	// When passthrough is off entirely the call site returns "" and does
+	// nothing, so the model-name-driven Smart Prompt Caching injector still
+	// runs. That is the pre-existing behaviour for installs that never
+	// enabled the switch; dropping it would silently end caching for
+	// GLM/MiniMax/Kimi/Qwen traffic that relies on it today. The two cannot
+	// double-inject: the else branch only runs when the call site declined.
+	if cacheKey := applyExternalCacheForCallSite(
+		msgs,
+		modelID,
+		cacheControlPassthroughEnabled(account),
+		config.GetPromptCacheFamilyAware(),
+	); cacheKey != "" {
+		body["prompt_cache_key"] = cacheKey
+	} else if !cacheControlPassthroughEnabled(account) && len(msgs) > 0 {
 		// Smart Prompt Caching auto-injection (Anthropic, GLM, MiniMax, OpenAI, Kimi)
 		ApplySmartPromptCaching(body, modelID, payload.ConversationState.ConversationID)
 	}
@@ -1617,7 +1635,7 @@ func fetchExternalProviderModels(account *config.Account) ([]ModelInfo, error) {
 	}
 	setExternalOpenAIHeaders(req, account, apiKey, "application/json")
 
-	client := GetRestClientForProxy(ResolveAccountProxyURL(account))
+	client := restClientForAccount(account)
 	resp, err := doExternalOpenAIRequest(client, req, account)
 	if err != nil {
 		return nil, err
@@ -2109,7 +2127,7 @@ func getProviderJSON(account *config.Account, url string, out interface{}) error
 	}
 	setExternalOpenAIHeaders(req, account, strings.TrimSpace(account.AccessToken), "application/json")
 
-	resp, err := doExternalOpenAIRequest(GetRestClientForProxy(ResolveAccountProxyURL(account)), req, account)
+	resp, err := doExternalOpenAIRequest(restClientForAccount(account), req, account)
 	if err != nil {
 		return err
 	}

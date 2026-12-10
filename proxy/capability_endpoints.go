@@ -355,7 +355,7 @@ func forwardCapabilityRequest(parent *http.Request, account *config.Account, rou
 	}
 	req.Header.Set("Accept", "*/*")
 
-	client := GetRestClientForProxy(ResolveAccountProxyURL(account))
+	client := restClientForAccount(account)
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, nil, nil, err

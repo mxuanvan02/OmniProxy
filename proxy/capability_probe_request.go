@@ -62,7 +62,7 @@ func (h *Handler) probeOnce(account *config.Account, capability, model, path, cr
 		req.Header.Set("Accept", "*/*")
 	}
 
-	client := GetRestClientForProxy(ResolveAccountProxyURL(account))
+	client := restClientForAccount(account)
 	started := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {

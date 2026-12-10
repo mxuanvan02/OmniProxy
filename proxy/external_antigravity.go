@@ -644,7 +644,7 @@ func antigravityPostJSON(account *config.Account, action string, body []byte) ([
 		setAntigravityHeaders(req, account.AccessToken)
 		req.Header.Set("Accept", "application/json")
 
-		resp, err := GetRestClientForProxy(ResolveAccountProxyURL(account)).Do(req)
+		resp, err := restClientForAccount(account).Do(req)
 		if err != nil {
 			return nil, err
 		}
@@ -1254,7 +1254,7 @@ func CallExternalAntigravity(ctx context.Context, account *config.Account, paylo
 	setAntigravityHeaders(req, account.AccessToken)
 	req.Header.Set("Accept", "text/event-stream")
 
-	resp, err := GetClientForProxy(ResolveAccountProxyURL(account)).Do(req)
+	resp, err := clientForAccount(account).Do(req)
 	if err != nil {
 		return fmt.Errorf("antigravity call %s: %w", account.Email, err)
 	}
