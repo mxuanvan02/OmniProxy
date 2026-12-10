@@ -211,7 +211,7 @@ func gommoPost(parent *http.Request, account *config.Account, path string, param
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
-	resp, err := GetRestClientForProxy(ResolveAccountProxyURL(account)).Do(req)
+	resp, err := restClientForAccount(account).Do(req)
 	if err != nil {
 		_ = config.UpdateAccountServiceStats(account.ID, 0, true, false, nil)
 		return nil, fmt.Errorf("gommo %s: %w", path, err)
@@ -853,7 +853,7 @@ func gommoFetchMedia(parent *http.Request, account *config.Account, mediaURL str
 	if err != nil {
 		return nil, "", fmt.Errorf("gommo media request: %w", err)
 	}
-	resp, err := GetImageClientForProxy(ResolveAccountProxyURL(account)).Do(req)
+	resp, err := imageClientForAccount(account).Do(req)
 	if err != nil {
 		return nil, "", fmt.Errorf("gommo media fetch: %w", err)
 	}

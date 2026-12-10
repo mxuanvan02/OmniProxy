@@ -128,7 +128,7 @@ func CallExternalAnthropic(ctx context.Context, account *config.Account, payload
 	}
 	setExternalAnthropicHeaders(req, account, apiKey, externalAcceptForStreaming(streaming))
 
-	client := GetClientForProxy(ResolveAccountProxyURL(account))
+	client := clientForAccount(account)
 	resp, err := doExternalOpenAIRequest(client, req, account)
 	if err != nil {
 		return fmt.Errorf("external anthropic call %s: %w", account.Email, err)

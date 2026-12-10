@@ -6972,6 +6972,14 @@ func (h *Handler) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 		h.apiDeleteSVGTestResult(w, r, strings.TrimSuffix(strings.TrimPrefix(path, "/test-model-svg/groups/"), "/entries"))
 	case strings.HasPrefix(path, "/test-model-svg/groups/") && r.Method == "GET":
 		h.apiGetSVGTestGroup(w, r, strings.TrimPrefix(path, "/test-model-svg/groups/"))
+	// Model identity forensics. Operator-initiated only: each call spends real
+	// tokens (one request per probe per model), so there is no scheduler.
+	case path == "/identity/capture" && r.Method == "POST":
+		h.apiIdentityCapture(w, r)
+	case path == "/identity/audit" && r.Method == "POST":
+		h.apiIdentityAudit(w, r)
+	case path == "/identity/baselines" && r.Method == "GET":
+		h.apiListIdentityBaselines(w, r)
 	default:
 		w.WriteHeader(404)
 		json.NewEncoder(w).Encode(map[string]string{"error": "Not Found"})
@@ -11994,11 +12002,13 @@ func (h *Handler) apiGetStatus(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) apiGetSettings(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"apiKey":         config.GetApiKey(),
-		"requireApiKey":  config.IsApiKeyRequired(),
-		"port":           config.GetPort(),
-		"host":           config.GetHost(),
-		"allowOverUsage": config.GetAllowOverUsage(),
+		"apiKey":                 config.GetApiKey(),
+		"requireApiKey":          config.IsApiKeyRequired(),
+		"port":                   config.GetPort(),
+		"host":                   config.GetHost(),
+		"allowOverUsage":         config.GetAllowOverUsage(),
+		"cacheDiagnostics":       config.GetCacheDiagnostics(),
+		"promptCacheFamilyAware": config.GetPromptCacheFamilyAware(),
 	})
 }
 
@@ -12047,11 +12057,12 @@ func (h *Handler) apiUpdatePromptFilter(w http.ResponseWriter, r *http.Request) 
 
 func (h *Handler) apiUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ApiKey           *string `json:"apiKey,omitempty"`
-		RequireApiKey    *bool   `json:"requireApiKey,omitempty"`
-		Password         string  `json:"password,omitempty"`
-		AllowOverUsage   *bool   `json:"allowOverUsage,omitempty"`
-		CacheDiagnostics *bool   `json:"cacheDiagnostics,omitempty"`
+		ApiKey                 *string `json:"apiKey,omitempty"`
+		RequireApiKey          *bool   `json:"requireApiKey,omitempty"`
+		Password               string  `json:"password,omitempty"`
+		AllowOverUsage         *bool   `json:"allowOverUsage,omitempty"`
+		CacheDiagnostics       *bool   `json:"cacheDiagnostics,omitempty"`
+		PromptCacheFamilyAware *bool   `json:"promptCacheFamilyAware,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		w.WriteHeader(400)
@@ -12089,6 +12100,18 @@ func (h *Handler) apiUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	// routing behaviour or restarting the proxy.
 	if req.CacheDiagnostics != nil {
 		if err := config.UpdateCacheDiagnostics(*req.CacheDiagnostics); err != nil {
+			w.WriteHeader(500)
+			json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			return
+		}
+	}
+
+	// Family-aware prompt caching. Runtime-togglable for the same reason: it is
+	// meant to be canaried one account at a time, so an operator can turn it on,
+	// read the cached-token counters, and turn it back off if an upstream
+	// rejects the field — all without a restart.
+	if req.PromptCacheFamilyAware != nil {
+		if err := config.UpdatePromptCacheFamilyAware(*req.PromptCacheFamilyAware); err != nil {
 			w.WriteHeader(500)
 			json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 			return

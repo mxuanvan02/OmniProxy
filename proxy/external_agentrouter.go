@@ -124,7 +124,7 @@ func callAgentRouterOpenAIRequest(ctx context.Context, account *config.Account, 
 	}
 	setAgentRouterHeaders(req, apiKey, accept)
 
-	client := GetClientForProxy(ResolveAccountProxyURL(account))
+	client := clientForAccount(account)
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("agentrouter call %s: %w", account.Email, err), false
@@ -187,7 +187,7 @@ func CallAgentRouterTest(account *config.Account) (string, error) {
 	}
 	setAgentRouterHeaders(req, apiKey, "application/json")
 
-	client := GetClientForProxy(ResolveAccountProxyURL(account))
+	client := clientForAccount(account)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("agentrouter test call %s: %w", account.Email, err)
@@ -261,7 +261,7 @@ func fetchAgentRouterModels(account *config.Account) ([]ModelInfo, error) {
 	}
 	setAgentRouterHeaders(req, apiKey, "application/json")
 
-	client := GetClientForProxy(ResolveAccountProxyURL(account))
+	client := clientForAccount(account)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err

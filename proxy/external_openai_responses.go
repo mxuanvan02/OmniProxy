@@ -123,7 +123,7 @@ func CallExternalOpenAIResponses(ctx context.Context, account *config.Account, p
 	}
 	setExternalOpenAIHeaders(req, account, apiKey, "text/event-stream")
 
-	client := GetClientForProxy(ResolveAccountProxyURL(account))
+	client := clientForAccount(account)
 	resp, err := doExternalOpenAIRequest(client, req, account)
 	if err != nil {
 		return fmt.Errorf("external responses call %s: %w", account.Email, err)

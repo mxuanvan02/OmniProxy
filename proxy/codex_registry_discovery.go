@@ -107,7 +107,7 @@ func fetchCodexRegistryModels(account *config.Account) []ModelInfo {
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "codex_cli_rs/0.0.0 omniproxy/1.0")
 
-	client := GetClientForProxy(ResolveAccountProxyURL(account))
+	client := clientForAccount(account)
 	resp, err := client.Do(req)
 	if err != nil {
 		logger.Warnf("[CodexRegistry] Request failed: %v, using static model list", err)

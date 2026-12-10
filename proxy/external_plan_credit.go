@@ -216,7 +216,7 @@ func getExternalAdminJSON(account *config.Account, url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := doExternalOpenAIRequest(GetRestClientForProxy(ResolveAccountProxyURL(account)), req, account)
+	resp, err := doExternalOpenAIRequest(restClientForAccount(account), req, account)
 	if err != nil {
 		return nil, err
 	}
