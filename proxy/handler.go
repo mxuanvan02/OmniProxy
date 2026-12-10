@@ -1763,6 +1763,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Write([]byte(`{"status":"ok"}`))
 
+	case path == "/GetAvailableModels":
+		h.handleGetAvailableModels(w, r)
+
 	// admin endpoints
 	case path == "/admin" || path == "/admin/":
 		h.serveAdminPage(w, r)
@@ -6645,6 +6648,18 @@ func (h *Handler) handleAdminAPI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
+	case path == "/antigravity/status" && r.Method == "GET":
+		h.apiGetAntigravityStatus(w, r)
+	case path == "/antigravity/patch" && r.Method == "POST":
+		h.apiPatchAntigravity(w, r)
+	case path == "/antigravity/restore" && r.Method == "POST":
+		h.apiRestoreAntigravity(w, r)
+	case path == "/custom-models" && r.Method == "GET":
+		h.apiGetCustomModels(w, r)
+	case path == "/custom-models" && r.Method == "POST":
+		h.apiSaveCustomModels(w, r)
+	case path == "/forensics/probe" && r.Method == "POST":
+		h.handleForensicsProbe(w, r)
 	// Self-update. Status reads only from disk, so the proxy that comes up
 	// mid-update answers it correctly; start takes no request input at all.
 	case path == "/update/status" && r.Method == "GET":

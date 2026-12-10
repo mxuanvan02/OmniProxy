@@ -1166,6 +1166,48 @@ let customSelectRefreshQueued = false;
     $('saveProxyBtn').addEventListener('click', saveProxyConfig);
     $('resetStatsBtn').addEventListener('click', resetStats);
     bindApiKeyEvents();
+
+    if ($('agPatchBtn')) $('agPatchBtn').addEventListener('click', patchAntigravity);
+    if ($('agRestoreBtn')) $('agRestoreBtn').addEventListener('click', restoreAntigravity);
+    if ($('addAgModelBtn')) $('addAgModelBtn').addEventListener('click', addAgModel);
+    if ($('saveAgModelsBtn')) $('saveAgModelsBtn').addEventListener('click', saveAgCustomModels);
+
+    if ($('agCustomModelsList')) {
+      $('agCustomModelsList').addEventListener('input', e => {
+        const idx = e.target.dataset.agIdx;
+        const field = e.target.dataset.agField;
+        if (idx != null && field && agCustomModels[idx]) agCustomModels[idx][field] = e.target.value;
+      });
+      $('agCustomModelsList').addEventListener('change', e => {
+        if (e.target.dataset.agToggle != null) {
+          const idx = parseInt(e.target.dataset.agToggle, 10);
+          if (agCustomModels[idx]) agCustomModels[idx].enabled = e.target.checked;
+        }
+        if (e.target.dataset.agField === 'target') {
+          const idx = parseInt(e.target.dataset.agIdx, 10);
+          if (agCustomModels[idx]) {
+            const val = e.target.value;
+            agCustomModels[idx].target = val;
+            const stdFn = window.standardizeDisplayName || (typeof standardizeDisplayName === 'function' ? standardizeDisplayName : null);
+            const newDisp = stdFn ? stdFn(val) : val;
+            agCustomModels[idx].displayName = newDisp;
+            const row = e.target.closest('.rule-card');
+            if (row) {
+              const nameInput = row.querySelector('[data-ag-field="displayName"]');
+              if (nameInput) nameInput.value = newDisp;
+            }
+          }
+        }
+      });
+      $('agCustomModelsList').addEventListener('click', e => {
+        const rm = e.target.closest('[data-ag-remove]');
+        if (rm) {
+          const idx = parseInt(rm.dataset.agRemove, 10);
+          agCustomModels.splice(idx, 1);
+          renderAgCustomModels();
+        }
+      });
+    }
   }
 
   function bindPromptFilterEvents() {

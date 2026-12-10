@@ -3,6 +3,9 @@
 
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OmniProxy</title>
   <link rel="icon" type="image/x-icon" href="/admin/favicon.ico" />
@@ -599,6 +602,31 @@
           <button class="btn btn-primary" id="saveEndpointBtn" data-i18n="settings.saveEndpoint"></button>
         </div>
 
+        <!-- Antigravity IDE Integration -->
+        <div class="card" id="antigravityIntegrationCard">
+          <div class="card-header flex items-center justify-between">
+            <span class="card-title"><i class="fa-solid fa-rocket mr-2"></i>Antigravity IDE Integration</span>
+            <span class="badge" id="agStatusBadge">Checking...</span>
+          </div>
+          <div class="form-group">
+            <label>Bridge Status</label>
+            <div id="agStatusText" class="text-sm muted-text">Checking bridge status...</div>
+          </div>
+          <div class="flex gap-2 mb-4" style="display: flex; gap: 8px; margin-bottom: 16px;">
+            <button class="btn btn-primary" id="agPatchBtn" type="button"><i class="fa-solid fa-link mr-1"></i>Connect Antigravity (Patch)</button>
+            <button class="btn btn-outline" id="agRestoreBtn" type="button"><i class="fa-solid fa-rotate-left mr-1"></i>Restore Original</button>
+          </div>
+          <div class="form-group">
+            <div class="flex items-center justify-between mb-2" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+              <label class="font-semibold" style="margin-bottom: 0;">Injected Custom Models (Dropdown Menu)</label>
+              <button class="btn btn-outline" id="addAgModelBtn" type="button" style="padding: 3px 8px; font-size: 12px;"><i class="fa-solid fa-plus mr-1"></i>Add Model</button>
+            </div>
+            <small class="muted-text block mb-2" style="display: block; margin-bottom: 8px;">These models appear directly in the Antigravity IDE model selection dropdown menu.</small>
+            <div id="agCustomModelsList"></div>
+          </div>
+          <button class="btn btn-primary" id="saveAgModelsBtn" type="button"><i class="fa-solid fa-floppy-disk mr-1"></i>Save Custom Models</button>
+        </div>
+
         <!-- Admin password -->
         <div class="card">
           <div class="card-header"><span class="card-title" data-i18n="settings.adminPassword"></span></div>
@@ -1002,7 +1030,7 @@
   <!-- Script loader -->
   <script>
     (function () {
-      var v = window.__v || Date.now();
+      var v = Date.now() + '_' + Math.random().toString(36).slice(2, 7);
       var scripts = ['/admin/toast.js', '/admin/app.js', '/admin/settings.js', '/admin/accounts.js', '/admin/combos.js', '/admin/apiCli.js', '/admin/capabilities.js', '/admin/usage.js', '/admin/quota.js', '/admin/logs.js', '/admin/svgtest.js', '/admin/svgtest-runs.js', '/admin/svgtest-results.js', '/admin/svgtest-scatter.js'];
       scripts.forEach(function (src) {
         var el = document.createElement('script');

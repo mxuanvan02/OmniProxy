@@ -593,6 +593,15 @@ type ApiKeyEntry struct {
 	ErrorCount  int64  `json:"errorCount,omitempty"`
 }
 
+// CustomModelEntry defines a custom model injected into the IDE UI model catalog (e.g. Antigravity).
+type CustomModelEntry struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+	Target      string `json:"target,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	Index       int    `json:"index,omitempty"`
+}
+
 // Config represents the global application configuration.
 type Config struct {
 	// Server settings
@@ -606,6 +615,7 @@ type Config struct {
 	SystemVersion string        `json:"systemVersion,omitempty"`
 	NodeVersion   string        `json:"nodeVersion,omitempty"`
 	Accounts      []Account     `json:"accounts"` // Registered Kiro accounts
+	CustomModels  []CustomModelEntry `json:"customModels,omitempty"` // Injected custom models for IDE UI dropdown
 
 	// Thinking mode configuration for extended reasoning output
 	ThinkingSuffix       string `json:"thinkingSuffix,omitempty"`       // Model suffix to trigger thinking mode (default: "-thinking")
@@ -1438,9 +1448,43 @@ func GetHost() string {
 func GetAccounts() []Account {
 	cfgLock.RLock()
 	defer cfgLock.RUnlock()
+	if cfg == nil {
+		return nil
+	}
 	accounts := make([]Account, len(cfg.Accounts))
 	copy(accounts, cfg.Accounts)
 	return accounts
+}
+
+func DefaultCustomModels() []CustomModelEntry {
+	return []CustomModelEntry{
+		{Target: "qwen3.8-max", DisplayName: "Qwen 3.8 Max (OmniProxy)", Enabled: true, Index: 0},
+		{Target: "qwen3.7-plus", DisplayName: "Qwen 3.7 Plus (OmniProxy)", Enabled: true, Index: 1},
+		{Target: "deepseek-v4.1-flash-1017", DisplayName: "DeepSeek V3 (OmniProxy)", Enabled: true, Index: 2},
+		{Target: "glm-4", DisplayName: "GLM-4 (OmniProxy)", Enabled: true, Index: 3},
+		{Target: "MiniMax-M3", DisplayName: "MiniMax M3 (OmniProxy)", Enabled: true, Index: 4},
+	}
+}
+
+func GetCustomModels() []CustomModelEntry {
+	cfgLock.RLock()
+	defer cfgLock.RUnlock()
+	if cfg == nil || len(cfg.CustomModels) == 0 {
+		return DefaultCustomModels()
+	}
+	models := make([]CustomModelEntry, len(cfg.CustomModels))
+	copy(models, cfg.CustomModels)
+	return models
+}
+
+func SetCustomModels(models []CustomModelEntry) error {
+	cfgLock.Lock()
+	defer cfgLock.Unlock()
+	if cfg == nil {
+		return fmt.Errorf("config not loaded")
+	}
+	cfg.CustomModels = models
+	return saveLocked()
 }
 
 func GetEnabledAccounts() []Account {
