@@ -43,3 +43,6 @@ web.old/
 
 # Local Go build cache (GOCACHE=$PWD/.gocache)
 .gocache/
+
+# Python bytecode
+__pycache__/
