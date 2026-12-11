@@ -9,6 +9,20 @@
   // listen address as seen from the machine it runs on. The browser may reach
   // the admin UI over a remote address (Tailscale, LAN IP), but the tool
   // configs are written server-side, so their default must stay loopback.
+  // Never derive a CLI endpoint from location.origin: the admin UI can be opened
+  // through a reverse proxy or container hostname (e.g. http://proxy) that does
+  // not exist on the machine where these configs are written server-side. That
+  // produced base_url=http://proxy/v1 in ~/.hermes/config.yaml and made every
+  // request fail with a connection error. The only safe fallback is loopback.
+  var CLI_LOOPBACK_FALLBACK = 'http://127.0.0.1:8080/v1';
+  // OmniProxy binds IPv4 loopback only. macOS resolves `localhost` to ::1 first,
+  // so a localhost endpoint fails while 127.0.0.1 works.
+  function normalizeCliHost(host) {
+    var h = String(host || '').trim();
+    if (!h || h === '0.0.0.0' || h === '::' || h === '[::]' ||
+        h === 'localhost' || h === '::1' || h === '[::1]') return '127.0.0.1';
+    return h;
+  }
   let cliLocalEndpoint = '';
   let cliLocalEndpointPromise = null;
   function ensureCliLocalEndpoint() {
@@ -17,11 +31,14 @@
       cliLocalEndpointPromise = api('/settings').then(function (res) {
         return res.ok ? res.json() : null;
       }).then(function (s) {
-        if (!s) return '';
-        var host = s.host && s.host !== '0.0.0.0' && s.host !== '::' ? s.host : '127.0.0.1';
-        cliLocalEndpoint = 'http://' + host + ':' + (s.port || 8080) + '/v1';
+        if (!s) throw new Error('settings unavailable');
+        cliLocalEndpoint = 'http://' + normalizeCliHost(s.host) + ':' + (s.port || 8080) + '/v1';
         return cliLocalEndpoint;
-      }).catch(function () { return ''; });
+      }).catch(function () {
+        // Let a later call retry instead of caching the failure forever.
+        cliLocalEndpointPromise = null;
+        return CLI_LOOPBACK_FALLBACK;
+      });
     }
     return cliLocalEndpointPromise;
   }
@@ -51,7 +68,7 @@
 
   // ---- Helper: render endpoint select + API key select (used by many tools) ----
   function renderEndpointApiKeyFields(prefix) {
-    var localUrl = cliLocalEndpoint || (baseUrl || location.origin) + '/v1';
+    var localUrl = cliLocalEndpoint || CLI_LOOPBACK_FALLBACK;
     var html = '';
     html += '<div class="form-group"><label data-i18n="cliTools.endpoint"></label>' +
       '<select id="' + prefix + '_ep" class="form-control" data-native-select="true">' +
