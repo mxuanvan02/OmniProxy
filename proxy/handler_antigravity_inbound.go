@@ -722,11 +722,21 @@ func (h *Handler) nonStreamAntigravityFromPool(ctx context.Context, w http.Respo
 		}
 
 		var fullText strings.Builder
+		var thinkingText strings.Builder
 		var parts []map[string]interface{}
 		var inTokens, outTokens int
 
 		callback := &KiroStreamCallback{
 			OnText: func(text string, isThinking bool) {
+				// Thinking must not be concatenated into the answer. Antigravity
+				// speaks Gemini natively, where a reasoning part is a separate
+				// part carrying "thought": true. Folding it into fullText made
+				// the IDE display the model's private reasoning as the reply
+				// (observed: "The user asks in Vietnamese: ... chào anh Văn").
+				if isThinking {
+					thinkingText.WriteString(text)
+					return
+				}
 				fullText.WriteString(text)
 			},
 			OnToolUse: func(tu KiroToolUse) {
@@ -758,6 +768,9 @@ func (h *Handler) nonStreamAntigravityFromPool(ctx context.Context, w http.Respo
 			}
 			if fullText.Len() > 0 {
 				parts = append([]map[string]interface{}{{"text": fullText.String()}}, parts...)
+			}
+			if thinkingText.Len() > 0 {
+				parts = append([]map[string]interface{}{{"text": thinkingText.String(), "thought": true}}, parts...)
 			}
 			resp := map[string]interface{}{
 				"response": map[string]interface{}{
@@ -845,13 +858,20 @@ func (h *Handler) streamAntigravityFromPool(ctx context.Context, w http.Response
 					return
 				}
 				responseStarted = true
+				// Reasoning travels as its own part with "thought": true, the way
+				// Gemini marks it. Sending it as ordinary text made the IDE render
+				// the model's private reasoning as the assistant's answer.
+				part := map[string]interface{}{"text": text}
+				if isThinking {
+					part["thought"] = true
+				}
 				frame := map[string]interface{}{
 					"response": map[string]interface{}{
 						"candidates": []map[string]interface{}{
 							{
 								"content": map[string]interface{}{
 									"role":  "model",
-									"parts": []map[string]interface{}{{"text": text}},
+									"parts": []map[string]interface{}{part},
 								},
 							},
 						},
