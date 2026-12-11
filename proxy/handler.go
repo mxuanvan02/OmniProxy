@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"omniproxy/auth"
@@ -53,9 +54,14 @@ type CliToolSettings struct {
 }
 
 const (
-	defaultAgentModel = "gpt-5.6-luna"
-	deepResearchModel = "gpt-5.6-sol"
-	imageAgentModel   = "gpt-5.6-luna"
+	// Auxiliary work (vision, compression, titles, approvals) and the blank-model
+	// fallback for generated CLI configs all route through these names. They must
+	// be models this gateway can actually serve: gpt-5.6-luna / gpt-5.6-sol were
+	// hardcoded here and every auxiliary call died with "No available accounts",
+	// which surfaced as failed image analysis and title generation.
+	defaultAgentModel = "qwen4-max"
+	deepResearchModel = "qwen4-max"
+	imageAgentModel   = "qwen4-max"
 )
 
 // policyModelLimits contains fallback limits for configured models whose
@@ -71,9 +77,9 @@ func policyModelLimits(model string) (int, int, bool) {
 	switch model {
 	case "model-s", "model-t", "model-o", "model-a":
 		return 0, 0, false
-	case defaultAgentModel:
-		return 272000, 128000, true
-	case deepResearchModel:
+	case "gpt-5.6-luna", "gpt-5.6-sol":
+		// Kept explicit: these IDs are no longer the auxiliary default, but a
+		// catalog entry or an operator's explicit pick can still name them.
 		return 272000, 128000, true
 	case "gpt-6-astra":
 		return 272000, 128000, true
@@ -7015,6 +7021,30 @@ func (h *Handler) apiApplyCliToolSettings(w http.ResponseWriter, r *http.Request
 		}
 		return url
 	}
+	// sanitizeCliBaseURL guards every CLI config we write server-side. The admin
+	// UI may be opened through a reverse proxy or container hostname (the live
+	// incident: http://proxy) that does not resolve on this machine, and the old
+	// UI fallback happily wrote such a URL into ~/.hermes/config.yaml — every
+	// request then died with a connection error. Non-loopback hosts must resolve
+	// before they are accepted; anything else falls back to this proxy's own
+	// loopback listener.
+	sanitizeCliBaseURL := func(raw string) string {
+		u := ensureV1(raw)
+		parsed, err := url.Parse(u)
+		if err != nil || parsed.Hostname() == "" {
+			return ensureV1("http://" + net.JoinHostPort(config.GetHost(), strconv.Itoa(config.GetPort())))
+		}
+		host := parsed.Hostname()
+		switch host {
+		case "127.0.0.1", "::1":
+			return u
+		}
+		if _, err := net.LookupHost(host); err != nil {
+			logger.Warnf("[ApplyCliSettings] base_url host %q does not resolve on this machine; rewriting to loopback (%s)", host, u)
+			return ensureV1("http://" + net.JoinHostPort(config.GetHost(), strconv.Itoa(config.GetPort())))
+		}
+		return u
+	}
 	stripV1 := func(url string) string {
 		url = strings.TrimRight(url, "/")
 		url = strings.TrimSuffix(url, "/v1")
@@ -7124,7 +7154,7 @@ func (h *Handler) apiApplyCliToolSettings(w http.ResponseWriter, r *http.Request
 		if data, err := os.ReadFile(configPath); err == nil {
 			json.Unmarshal(data, &current)
 		}
-		bpURL := ensureV1(req.BaseURL)
+		bpURL := sanitizeCliBaseURL(req.BaseURL)
 		modelsMap := make(map[string]interface{})
 		modelsList := req.Models
 		if len(modelsList) == 0 && req.Model != "" {
@@ -7226,7 +7256,7 @@ func (h *Handler) apiApplyCliToolSettings(w http.ResponseWriter, r *http.Request
 		if subagent == "" {
 			subagent = model
 		}
-		bpURL := ensureV1(req.BaseURL)
+		bpURL := sanitizeCliBaseURL(req.BaseURL)
 		desktopModels, familyEfforts := h.codexDesktopModels(model, subagent)
 		// Clamp against the configured model's own effort ladder so the value
 		// written here is always selectable in the picker for that model. A blank
@@ -7259,7 +7289,7 @@ func (h *Handler) apiApplyCliToolSettings(w http.ResponseWriter, r *http.Request
 			http.Error(w, `{"error":"cannot create config directory"}`, 500)
 			return
 		}
-		bpURL := ensureV1(req.BaseURL)
+		bpURL := sanitizeCliBaseURL(req.BaseURL)
 		model := req.Model
 		if model == "" {
 			model = "provider/model-id"
@@ -7285,7 +7315,7 @@ func (h *Handler) apiApplyCliToolSettings(w http.ResponseWriter, r *http.Request
 			http.Error(w, `{"error":"cannot create config directory"}`, 500)
 			return
 		}
-		bpURL := ensureV1(req.BaseURL)
+		bpURL := sanitizeCliBaseURL(req.BaseURL)
 		model := req.Model
 		if model == "" {
 			model = "provider/model-id"
@@ -7309,7 +7339,7 @@ model = "%s"
 			http.Error(w, `{"error":"cannot create config directory"}`, 500)
 			return
 		}
-		jcodeBPURL := ensureV1(req.BaseURL)
+		jcodeBPURL := sanitizeCliBaseURL(req.BaseURL)
 		jcodeModelsList := req.Models
 		if len(jcodeModelsList) == 0 && req.Model != "" {
 			jcodeModelsList = []string{req.Model}
@@ -7344,7 +7374,7 @@ requires_api_key = true
 		json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 
 	case "hermes":
-		hermesBPURL := ensureV1(req.BaseURL)
+		hermesBPURL := sanitizeCliBaseURL(req.BaseURL)
 		hermesModel := req.Model
 		if hermesModel == "" {
 			hermesModel = defaultAgentModel
@@ -7396,7 +7426,7 @@ requires_api_key = true
 			http.Error(w, `{"error":"cannot create config directory"}`, 500)
 			return
 		}
-		droidBPURL := ensureV1(req.BaseURL)
+		droidBPURL := sanitizeCliBaseURL(req.BaseURL)
 		droidModelsList := req.Models
 		if len(droidModelsList) == 0 && req.Model != "" {
 			droidModelsList = []string{req.Model}
@@ -7464,7 +7494,7 @@ requires_api_key = true
 			http.Error(w, `{"error":"cannot create config directory"}`, 500)
 			return
 		}
-		ocBPURL := ensureV1(req.BaseURL)
+		ocBPURL := sanitizeCliBaseURL(req.BaseURL)
 		ocModel := req.Model
 		if ocModel == "" {
 			ocModel = defaultAgentModel
