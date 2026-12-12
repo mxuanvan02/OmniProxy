@@ -75,7 +75,7 @@ func parseExternalAnthropicJSON(body io.Reader, callback *KiroStreamCallback) er
 	if !state.sawOutput {
 		return fmt.Errorf("external anthropic response carried no assistant output")
 	}
-	if !gate.meaningful {
+	if !gate.finalize(stopReason) {
 		return blankTurnError(stopReason)
 	}
 	if message.Usage != nil {
