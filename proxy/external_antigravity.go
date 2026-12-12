@@ -1187,7 +1187,7 @@ func parseAntigravitySSE(body io.Reader, payload *KiroPayload, callback *KiroStr
 	if !emitted {
 		return fmt.Errorf("antigravity stream ended without assistant output")
 	}
-	if !gate.meaningful {
+	if !gate.finalize(normalizeAntigravityStopReason(usage.stopReason)) {
 		return blankTurnError(normalizeAntigravityStopReason(usage.stopReason))
 	}
 	finishAntigravity(callback, usage)
@@ -1214,7 +1214,7 @@ func parseAntigravityJSON(body io.Reader, payload *KiroPayload, callback *KiroSt
 	if !applyAntigravityEnvelope(&env, payload, gated, usage) {
 		return fmt.Errorf("antigravity response carried no assistant output")
 	}
-	if !gate.meaningful {
+	if !gate.finalize(normalizeAntigravityStopReason(usage.stopReason)) {
 		return blankTurnError(normalizeAntigravityStopReason(usage.stopReason))
 	}
 	finishAntigravity(gated, usage)
