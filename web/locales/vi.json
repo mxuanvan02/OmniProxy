@@ -1074,7 +1074,7 @@
   "detail.catalogEmpty": "nhà cung cấp trả về danh mục rỗng",
   "detail.catalogEmptyWarn": "vẫn được chọn cho mọi model (định tuyến giữ trạng thái lạc quan)",
   "detail.catalogEmptyRouting": "Pool không lưu danh mục, nên account này vẫn được chọn cho mọi model",
-  "tabs.svgtest": "Kiểm tra SVG",
+  "tabs.svgtest": "Kiểm tra model",
   "tabs.identity": "Định danh",
   "identity.title": "Kiểm định định danh model",
   "identity.hint": "Đóng băng dấu vết năng lực của một model từ tài khoản anh tin cậy, rồi chạy lại đúng bộ probe đó trên tài khoản khác để phát hiện việc model bị âm thầm hạ cấp xuống bản yếu hơn.",
