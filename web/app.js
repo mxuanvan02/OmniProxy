@@ -977,6 +977,9 @@ let customSelectRefreshQueued = false;
 
   // Tabs
   function switchTab(tab) {
+    // The identity forensics panel now lives inside the model-check tab; map a
+    // stale persisted tab name so an existing session does not blank the view.
+    if (tab === 'identity') tab = 'svgtest';
     localStorage.setItem('kiro_activeTab', tab);
     qsa('.tab').forEach(el => el.classList.toggle('active', el.dataset.tab === tab));
     qsa('.tab-content').forEach(c => c.classList.add('hidden'));
@@ -987,8 +990,10 @@ let customSelectRefreshQueued = false;
     else { if (typeof destroyQuotaPage === 'function') destroyQuotaPage(); }
     if (tab === 'logs') { if (typeof initLogsPage === 'function') initLogsPage(); }
     else { if (typeof destroyLogsPage === 'function') destroyLogsPage(); }
-    if (tab === 'svgtest') { if (typeof initSvgTestPage === 'function') initSvgTestPage(); }
-    if (tab === 'identity') { if (typeof initIdentityPage === 'function') initIdentityPage(); }
+    if (tab === 'svgtest') {
+      if (typeof initSvgTestPage === 'function') initSvgTestPage();
+      if (typeof initIdentityPage === 'function') initIdentityPage();
+    }
     if (tab === 'accounts') { if (typeof loadCombos === 'function') loadCombos(); }
     if (tab === 'capabilities') { if (typeof initCapabilitiesPage === 'function') initCapabilitiesPage(); }
     if (tab === 'api') { renderCliTools(); if (apiKeysCache.length === 0) loadApiKeys(); loadCliToolStatus(); }
