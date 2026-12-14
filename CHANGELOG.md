@@ -7,7 +7,6 @@ All notable changes to OmniProxy are documented here. The format follows [Keep a
 ### Added
 - **Model identity forensics (`TraitMark`).** A per-model baseline store, three deterministic capability probes with exact scorers, drift comparison with named thresholds and inconclusive fallbacks, capture/audit/list endpoints, and a dashboard tab — now folded into the renamed model-check view so identity evidence and the model list are read in one place.
 - **Family-aware prompt caching.** Model-family detection drives a per-family strategy table; the injector returns `prompt_cache_key` at the body and message-list entry points, is wired through the external OpenAI path, and has an admin toggle plus end-to-end coverage on the production adapter path.
-- **Nested combo expansion** with cycle and depth guards, and a served-model observation store that flags a combo whose served model differs from the one requested.
 
 ### Changed
 - **Antigravity is a native passthrough.** The proxy no longer sits as a middle layer: requests carry one consistent client identity (`2.33.0`), and headers belonging to sibling providers, SDK transports and proxy hops are scrubbed before the Antigravity contract headers are set. `X-Goog-Api-Client` is deliberately dropped — announcing `google-cloud-sdk vscode_cloudshelleditor` alongside an `antigravity/…` User-Agent described a client that cannot exist. The fields the API routes on (`ideType`, `pluginType`, `platform`) stay in `Client-Metadata`.
