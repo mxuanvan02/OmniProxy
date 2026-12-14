@@ -14,7 +14,7 @@ All notable changes to OmniProxy are documented here. The format follows [Keep a
 ### Fixed
 - **Reasoning no longer counts as assistant output.** A turn that spent its whole budget thinking used to reach the client as a finished, empty answer, and the proxy lost its chance to rotate accounts. Reasoning is now held until real text lands; the one deliberate exception is an output-limit stop (`length`, `max_tokens`, `max_output_tokens`), where replaying the same prompt would truncate again. The same rule now applies to all three dialects instead of one.
 - **Antigravity reasoning stays in its own part**, not folded into the answer.
-- **CLI tool configs no longer receive an unresolvable `base_url`**, and applying Hermes settings preserves the other environment variables (Discord, Telegram, GitHub tokens).
+- **CLI tool configs no longer receive an unresolvable `base_url`.**
 - **Egress is isolated per account** when several accounts share one proxy URL.
 - **The CLI-config path test is hermetic.** It pins `HERMES_HOME`, which used to fail on any host that exports it while staying green in CI.
 
