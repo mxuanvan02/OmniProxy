@@ -1177,7 +1177,7 @@ func parseExternalOpenAISSE(body io.Reader, callback *KiroStreamCallback) error 
 	// A stream can be well-formed and still carry nothing renderable (a lone
 	// space with finish_reason "length"). Report it so the caller can rotate
 	// accounts rather than closing the turn on an empty answer.
-	if !gate.meaningful {
+	if !gate.finalize(stopReason) {
 		if len(blankSamples) > 0 {
 			logger.Warnf("[ExternalOpenAI] blank turn (gate not meaningful): events=%d samples=%q stopReason=%q sawOutput=%v terminal=%v", dataEvents, blankSamples, stopReason, sawAssistantOutput, terminal)
 		} else {
@@ -1209,10 +1209,11 @@ func recordExternalSSEProgress(watchdog *sseIdleWatchdog, result externalSSELine
 // attempt retryable while preserving byte-exact output when content does
 // arrive: the pending prefix is flushed in order ahead of the first real text.
 type blankOutputGate struct {
-	target     *KiroStreamCallback
-	pending    []pendingText
-	meaningful bool
-	announced  bool
+	target       *KiroStreamCallback
+	pending      []pendingText
+	meaningful   bool
+	announced    bool
+	seenThinking bool
 }
 
 type pendingText struct {
@@ -1271,8 +1272,22 @@ func (g *blankOutputGate) onText(text string, isThinking bool) {
 	if text == "" {
 		return
 	}
+	// Reasoning is not visible answer text. Counting it as output would let a
+	// turn that spent its whole budget thinking reach the client as a finished,
+	// empty answer, and would cost the proxy its ability to rotate accounts.
+	if isThinking {
+		g.seenThinking = true
+		if g.meaningful {
+			if g.target.OnText != nil {
+				g.target.OnText(text, true)
+			}
+			return
+		}
+		g.pending = append(g.pending, pendingText{text: text, isThinking: true})
+		return
+	}
 	if !g.meaningful && strings.TrimSpace(text) == "" {
-		g.pending = append(g.pending, pendingText{text: text, isThinking: isThinking})
+		g.pending = append(g.pending, pendingText{text: text, isThinking: false})
 		return
 	}
 	g.meaningful = true
@@ -1294,6 +1309,31 @@ func (g *blankOutputGate) flush() {
 		}
 	}
 	g.pending = nil
+}
+
+// finalize decides whether a completed turn counts as produced output, and
+// releases held reasoning only when it does. A turn that only reasoned is blank
+// — the client would render a finished, empty answer. The one exception is a
+// stop at the output limit: the budget really was consumed, so replaying the
+// same prompt would truncate again. Accepting that turn keeps the reasoning
+// visible instead of discarding a response the upstream did produce.
+func (g *blankOutputGate) finalize(stopReason string) bool {
+	if !g.meaningful && g.seenThinking && isOutputLimitStopReason(stopReason) {
+		g.meaningful = true
+		g.announceOutput()
+		g.flush()
+	}
+	return g.meaningful
+}
+
+// isOutputLimitStopReason reports whether the upstream stopped because it ran
+// out of output budget rather than because it finished its answer.
+func isOutputLimitStopReason(stopReason string) bool {
+	switch strings.ToLower(strings.TrimSpace(stopReason)) {
+	case "length", "max_tokens", "max_output_tokens":
+		return true
+	}
+	return false
 }
 
 // blankTurnError reports a turn that terminated without any renderable
@@ -1604,7 +1644,7 @@ func parseExternalOpenAIJSON(body io.Reader, callback *KiroStreamCallback) error
 			break
 		}
 	}
-	if !gate.meaningful {
+	if !gate.finalize(stopReason) {
 		return blankTurnError(stopReason)
 	}
 	if callback.OnStopReason != nil {

@@ -49,7 +49,7 @@ const antigravityDefaultEndpoint = "https://cloudcode-pa.googleapis.com"
 // antigravityIDEVersion is reported in the User-Agent and, on the control-plane
 // calls, in the body metadata. It is a real published Antigravity version, kept
 // fixed so the proxy does not present a moving target to the upstream.
-const antigravityIDEVersion = "1.23.2"
+const antigravityIDEVersion = "2.33.0"
 
 // antigravityChatEndpointSetting names the optional setting that routes the
 // streaming chat action to a different host than the control plane. The default
@@ -130,11 +130,55 @@ func antigravityPlatform() string {
 // ideType/pluginType are part of the request contract — the API misroutes calls
 // without them — and are sent as fixed values.
 func setAntigravityHeaders(req *http.Request, accessToken string) {
+	// Scrub first: the contract headers set below must be the only client
+	// identity this request carries.
+	scrubForeignClientHeaders(req)
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", fmt.Sprintf("antigravity/%s %s/%s", antigravityIDEVersion, runtime.GOOS, runtime.GOARCH))
-	req.Header.Set("X-Goog-Api-Client", "google-cloud-sdk vscode_cloudshelleditor/0.1")
 	req.Header.Set("Client-Metadata", fmt.Sprintf(`{"ideType":"ANTIGRAVITY","platform":%q,"pluginType":"GEMINI"}`, antigravityPlatform()))
+}
+
+// antigravityForeignClientHeaders are set by sibling providers, SDK transports
+// and proxy hops. The upstream fingerprints the client, so any one of them
+// arriving alongside an Antigravity User-Agent describes a client that cannot
+// exist — a chimera that reads as a middle layer.
+//
+// X-Goog-Api-Client is deliberately on this list. This proxy used to send
+// "google-cloud-sdk vscode_cloudshelleditor/0.1" here while claiming an
+// Antigravity client, which is precisely that contradiction. The contract
+// fields the API actually routes on (ideType, pluginType, platform) are in
+// Client-Metadata, so nothing is lost by dropping it.
+var antigravityForeignClientHeaders = []string{
+	"X-Goog-Api-Client",
+	"Anthropic-Version",
+	"Anthropic-Beta",
+	"Anthropic-Dangerous-Direct-Browser-Access",
+	"X-Stainless-Lang",
+	"X-Stainless-Package-Version",
+	"X-Stainless-Os",
+	"X-Stainless-Arch",
+	"X-Stainless-Runtime",
+	"X-Stainless-Runtime-Version",
+	"X-Stainless-Retry-Count",
+	"X-Claude-Code-Session-Id",
+	"X-App",
+	"X-Request-Source",
+	"X-Forwarded-For",
+	"X-Real-Ip",
+	"X-Real-Forwarded-For",
+	"Forwarded",
+	"Via",
+}
+
+// scrubForeignClientHeaders removes headers belonging to another client family.
+func scrubForeignClientHeaders(req *http.Request) {
+	if req == nil {
+		return
+	}
+	for _, header := range antigravityForeignClientHeaders {
+		req.Header.Del(header)
+	}
 }
 
 // ==================== Token refresh ====================
@@ -1187,7 +1231,7 @@ func parseAntigravitySSE(body io.Reader, payload *KiroPayload, callback *KiroStr
 	if !emitted {
 		return fmt.Errorf("antigravity stream ended without assistant output")
 	}
-	if !gate.meaningful {
+	if !gate.finalize(normalizeAntigravityStopReason(usage.stopReason)) {
 		return blankTurnError(normalizeAntigravityStopReason(usage.stopReason))
 	}
 	finishAntigravity(callback, usage)
@@ -1214,7 +1258,7 @@ func parseAntigravityJSON(body io.Reader, payload *KiroPayload, callback *KiroSt
 	if !applyAntigravityEnvelope(&env, payload, gated, usage) {
 		return fmt.Errorf("antigravity response carried no assistant output")
 	}
-	if !gate.meaningful {
+	if !gate.finalize(normalizeAntigravityStopReason(usage.stopReason)) {
 		return blankTurnError(normalizeAntigravityStopReason(usage.stopReason))
 	}
 	finishAntigravity(gated, usage)
