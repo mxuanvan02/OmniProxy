@@ -1,5 +1,5 @@
 {
-  "version": "0.7.2",
-  "changelog": "v0.7.2: Fix CLI tools settings apply to preserve existing environment variables (Discord, Telegram, GitHub tokens) via atomic upsert.",
+  "version": "0.8.0",
+  "changelog": "v0.8.0: Model identity forensics (TraitMark), family-aware prompt caching, nested combos, native Antigravity passthrough with client-identity scrubbing, and reasoning no longer counted as assistant output.",
   "download": "https://github.com/mxuanvan02/OmniProxy"
 }

@@ -2,6 +2,23 @@
 
 All notable changes to OmniProxy are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] — 2026-12-14
+
+### Added
+- **Model identity forensics (`TraitMark`).** A per-model baseline store, three deterministic capability probes with exact scorers, drift comparison with named thresholds and inconclusive fallbacks, capture/audit/list endpoints, and a dashboard tab — now folded into the renamed model-check view so identity evidence and the model list are read in one place.
+- **Family-aware prompt caching.** Model-family detection drives a per-family strategy table; the injector returns `prompt_cache_key` at the body and message-list entry points, is wired through the external OpenAI path, and has an admin toggle plus end-to-end coverage on the production adapter path.
+- **Nested combo expansion** with cycle and depth guards, and a served-model observation store that flags a combo whose served model differs from the one requested.
+
+### Changed
+- **Antigravity is a native passthrough.** The proxy no longer sits as a middle layer: requests carry one consistent client identity (`2.33.0`), and headers belonging to sibling providers, SDK transports and proxy hops are scrubbed before the Antigravity contract headers are set. `X-Goog-Api-Client` is deliberately dropped — announcing `google-cloud-sdk vscode_cloudshelleditor` alongside an `antigravity/…` User-Agent described a client that cannot exist. The fields the API routes on (`ideType`, `pluginType`, `platform`) stay in `Client-Metadata`.
+
+### Fixed
+- **Reasoning no longer counts as assistant output.** A turn that spent its whole budget thinking used to reach the client as a finished, empty answer, and the proxy lost its chance to rotate accounts. Reasoning is now held until real text lands; the one deliberate exception is an output-limit stop (`length`, `max_tokens`, `max_output_tokens`), where replaying the same prompt would truncate again. The same rule now applies to all three dialects instead of one.
+- **Antigravity reasoning stays in its own part**, not folded into the answer.
+- **CLI tool configs no longer receive an unresolvable `base_url`**, and applying Hermes settings preserves the other environment variables (Discord, Telegram, GitHub tokens).
+- **Egress is isolated per account** when several accounts share one proxy URL.
+- **The CLI-config path test is hermetic.** It pins `HERMES_HOME`, which used to fail on any host that exports it while staying green in CI.
+
 ## [0.7.2] — 2026-11-12
 
 ### Fixed
