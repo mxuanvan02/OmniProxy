@@ -30,6 +30,11 @@ func cliConfigWrite(t *testing.T, path, content string) {
 }
 
 func TestGetToolConfigPathsResolvesUnderHomeAndRejectsUnknownTool(t *testing.T) {
+	// The resolver also consults $HERMES_HOME and <home>/AI/hermes-stack/config
+	// on top of the passed home, so a host that exports HERMES_HOME (every
+	// machine that runs OmniProxy itself) would return extra paths and fail an
+	// assertion written against the fixture home alone. Pin the ambient input.
+	t.Setenv("HERMES_HOME", "")
 	const home = "/tmp/fake-home"
 	cases := []struct {
 		toolID string
