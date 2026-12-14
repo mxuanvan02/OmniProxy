@@ -7,10 +7,22 @@ on:
   pull_request:
     branches: [main, master, dev]
   workflow_dispatch:
+    inputs:
+      extra_tag:
+        description: 'Extra image tag to write, e.g. 0.8.0 (optional)'
+        required: false
+        default: ''
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  # The image name must resolve to a package this repository owns. The bare
+  # `mxuanvan02/omniproxy` package is an orphan: it still exists from before
+  # this repository's current identity, it is linked to no repository (its
+  # repo-scoped page 404s), and the job token is therefore refused with
+  # `denied: permission_denied: write_package` on every push. A `-app` suffix
+  # gives the workflow a package it creates and links on first push. Relinking
+  # the orphan instead is a package-settings action, not a workflow one.
+  IMAGE_NAME: ${{ github.repository }}-app
 
 jobs:
   build:
@@ -54,6 +66,7 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=sha,prefix=
+            type=raw,value=${{ github.event.inputs.extra_tag }},enable=${{ github.event.inputs.extra_tag != '' }}
 
       - name: Build and push
         uses: docker/build-push-action@v6
@@ -66,4 +79,3 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: false
-
