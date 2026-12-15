@@ -33,8 +33,20 @@ type identityProbeResult struct {
 }
 
 const (
-	identityProbeMaxScore  = 100
+	identityProbeMaxScore = 100
+	// identityProbeMaxTokens is the floor every probe is held to: enough for a
+	// reasoning model to think before it answers, not just enough for the answer.
 	identityProbeMaxTokens = 2000
+	// identitySVGProbeMaxTokens is separate because the SVG probe has to pay for
+	// a whole drawing on top of that thinking, and both are billed against
+	// max_tokens. A measured answer alone ran to ~3.3k output tokens, so the
+	// shared 2000-token ceiling truncated the reply before any markup appeared
+	// and the scorer read the truncation as 0/100 — a model that draws fine
+	// scored zero for lack of room, which is a claim about the budget, not the
+	// model. It stays at 4000: the audit ceiling below is a deliberate cost cap,
+	// and a model that needs more than this now reports no measurement instead
+	// of a false zero.
+	identitySVGProbeMaxTokens = 4000
 )
 
 // identityProbes returns fresh values so a caller cannot mutate the global
@@ -44,7 +56,7 @@ func identityProbes() []identityProbe {
 		{
 			ID:          "svg_compiler",
 			Prompt:      defaultSVGPrompt,
-			MaxTokens:   identityProbeMaxTokens,
+			MaxTokens:   identitySVGProbeMaxTokens,
 			Temperature: 0,
 			Score:       scoreIdentitySVG,
 		},

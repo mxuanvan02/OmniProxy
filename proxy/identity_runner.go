@@ -90,6 +90,17 @@ func runIdentityProbes(ctx context.Context, account *config.Account, model strin
 		}
 
 		output := content.String()
+		// No visible text plus the whole budget billed means the reply was cut
+		// off inside hidden reasoning, so nothing was measured. Recording 0
+		// would turn "did not fit in the budget" into "worse model", and an
+		// audit against a healthy baseline would then report a downgrade that
+		// never happened. Leaving the probe out sends compareIdentity down its
+		// inconclusive path instead.
+		if strings.TrimSpace(output) == "" && probe.MaxTokens > 0 && outTok >= probe.MaxTokens {
+			logger.Warnf("[IDENTITY] probe %s on %s spent its whole %d-token budget without visible output; no measurement recorded",
+				probe.ID, accountLabel(account), probe.MaxTokens)
+			continue
+		}
 		score, _ := probe.Score(output)
 		result.Score = score
 		result.OutputChars = len(output)

@@ -131,3 +131,87 @@ func TestIdentityBaselineFromCarriesMetadata(t *testing.T) {
 		t.Errorf("probes not carried: %+v", b.Probes)
 	}
 }
+
+// A probe whose entire budget went to hidden reasoning produced no visible text
+// at all. Recording that as 0/100 would turn "not measured" into "worse model":
+// an audit against a baseline captured from a healthy account would report a
+// downgrade that never happened. The probe must be left out so the comparison
+// falls to its inconclusive path.
+func TestRunIdentityProbesOmitsTruncatedProbe(t *testing.T) {
+	dispatch := func(_ context.Context, _ *config.Account, payload *KiroPayload, cb *KiroStreamCallback) error {
+		prompt := ""
+		if payload != nil {
+			prompt = strings.ToLower(payload.ConversationState.CurrentMessage.UserInputMessage.Content)
+		}
+		switch {
+		case strings.Contains(prompt, "bồ nông"):
+			// No OnText at all: the whole ceiling was spent on thinking.
+			if cb.OnComplete != nil {
+				cb.OnComplete(114, identitySVGProbeMaxTokens)
+			}
+		case strings.Contains(prompt, "return only json"):
+			if cb.OnText != nil {
+				cb.OnText(`{"items":[{"id":1,"value":10},{"id":2,"value":14},{"id":3,"value":18}],"total":42}`, false)
+			}
+			if cb.OnComplete != nil {
+				cb.OnComplete(104, 83)
+			}
+		default:
+			if cb.OnText != nil {
+				cb.OnText("21", false)
+			}
+			if cb.OnComplete != nil {
+				cb.OnComplete(67, 28)
+			}
+		}
+		return nil
+	}
+
+	got := runIdentityProbes(context.Background(), &config.Account{ID: "acct-1"}, "qwen4-max", dispatch)
+	for _, r := range got {
+		if r.ProbeID == "svg_compiler" {
+			t.Fatalf("truncated svg probe recorded as %d/%d — it must not be scored", r.Score, r.MaxScore)
+		}
+	}
+	if len(got) != 2 {
+		t.Fatalf("recorded %d probes, want 2 (svg omitted)", len(got))
+	}
+}
+
+// Control: an empty answer that did not exhaust the budget is a real zero --
+// the model simply answered nothing, and hiding that would be its own error.
+func TestRunIdentityProbesScoresEmptyAnswerBelowBudget(t *testing.T) {
+	dispatch := func(_ context.Context, _ *config.Account, payload *KiroPayload, cb *KiroStreamCallback) error {
+		prompt := ""
+		if payload != nil {
+			prompt = strings.ToLower(payload.ConversationState.CurrentMessage.UserInputMessage.Content)
+		}
+		if strings.Contains(prompt, "bồ nông") {
+			if cb.OnComplete != nil {
+				cb.OnComplete(114, 5) // finished early, still produced nothing
+			}
+			return nil
+		}
+		if cb.OnText != nil {
+			cb.OnText("21", false)
+		}
+		if cb.OnComplete != nil {
+			cb.OnComplete(10, 2)
+		}
+		return nil
+	}
+
+	got := runIdentityProbes(context.Background(), &config.Account{ID: "acct-1"}, "qwen4-max", dispatch)
+	found := false
+	for _, r := range got {
+		if r.ProbeID == "svg_compiler" {
+			found = true
+			if r.Score != 0 {
+				t.Errorf("empty answer scored %d, want 0", r.Score)
+			}
+		}
+	}
+	if !found {
+		t.Error("svg probe dropped although it never exhausted its budget")
+	}
+}
