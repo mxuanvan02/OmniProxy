@@ -138,3 +138,23 @@ func TestIdentityProbeByID(t *testing.T) {
 		t.Error("unknown probe id resolved")
 	}
 }
+
+// The SVG probe pays for a whole drawing plus whatever the model thinks on the
+// way to it, and both are billed against max_tokens. A measured answer alone ran
+// to ~3.3k output tokens, so the shared 2000-token ceiling truncated the reply
+// before any markup appeared -- and the scorer read that empty reply as 0/100.
+func TestSVGProbeBudgetCoversItsOwnAnswer(t *testing.T) {
+	probe, ok := identityProbeByID("svg_compiler")
+	if !ok {
+		t.Fatal("svg_compiler probe not found")
+	}
+	if probe.MaxTokens != identitySVGProbeMaxTokens {
+		t.Errorf("svg_compiler maxTokens = %d, want %d", probe.MaxTokens, identitySVGProbeMaxTokens)
+	}
+	// A full answer was measured at ~3.3k output tokens, before any thinking.
+	const measuredAnswerTokens = 3300
+	if identitySVGProbeMaxTokens <= measuredAnswerTokens {
+		t.Errorf("svg budget %d leaves no room above a measured answer (%d tokens)",
+			identitySVGProbeMaxTokens, measuredAnswerTokens)
+	}
+}
